@@ -92,9 +92,19 @@ Tests keep off a developer's real snapshot and use a copy of the small synthetic
 ## How the snapshot reaches the application
 
 `server/app/mds/provisioning.py` materialises the files into the snapshot directory
-on demand, trying three tiers in order. It runs once per process, from the
-background warm-up on a Cloud Run cold start and from the first request that
-needs the snapshot otherwise. The warm-up then derives the explorer's files and
+on demand, trying three tiers in order, once per process: in the first request that
+needs the snapshot (`ensure_snapshot_available()`).
+
+On a Cloud Run cold start the background warm-up (`server/app/startup.py`) tries the
+first two tiers before any request needs them (`provision_ahead_of_requests()`), so a
+visitor's first page seldom waits for the download. That try is best effort: Cloud Run
+gives an instance CPU only while it serves a request (`deploy/service.yaml`), so the
+download goes on while a page's requests keep coming, and after a lone request that
+started an instance (a scanner's probe, say) it stalls until the bucket drops the
+connection. A try that finds no snapshot therefore settles nothing, and its failed
+download is one `INFO` line where a request's is a warning: the first request that needs
+the snapshot provisions it in its own time, and only a request goes on to tier 3. With
+the snapshot in place, the warm-up then derives the explorer's files and
 indexes the verified entries a registration looks its credential up in
 (`server/app/mds/verifier.py`): their JSON is read once, and an entry is parsed into
 fido2's dataclasses only when a lookup finds it, never the whole payload.
@@ -104,8 +114,9 @@ The routes that read the snapshot (`/api/mds/metadata/info`,
 under `/assets/mds/`, and both registrations' complete, which look the new
 credential's AAGUID up and record what they found for good) call
 `ensure_snapshot_available()` first (`waits_for_the_snapshot` in `server/app/mds/provisioning.py`):
-on a cold instance they wait for the provisioning under way instead of answering
-meanwhile as if there were no snapshot, and after the first attempt they return at
+on a cold instance they wait for the warm-up's try under way instead of answering
+meanwhile as if there were no snapshot, provision the snapshot themselves when it found
+none, and after the process's one provisioning they return at
 once. From Cloud Storage that wait is the download of the BLOB and its meta and about a
 second of CPU (more on a slow instance) to verify the BLOB and derive the other five
 files. It has no bound of its own: after the service's request timeout (300 s,
@@ -132,7 +143,8 @@ is not held; the explorer asks the info route, which waits.
    its signed `no` must be the meta's and the pointer's, and the other five files are
    derived from the two with the updater's own code (`mds/snapshot.py`'s `derive`), the
    payload derived being the file the pointer names. Without a usable pointer, or when
-   its set cannot be read and verified, provisioning goes on to the upstream refresh.
+   its set cannot be read and verified, a request's provisioning goes on to the upstream
+   refresh.
    This is the production path: the Cloud Run service account already has access to the
    `pqcwebauthn` bucket, so no new credentials are involved.
 3. **Upstream refresh.** As a last resort the packaged updater downloads the BLOB from

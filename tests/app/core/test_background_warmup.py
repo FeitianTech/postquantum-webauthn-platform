@@ -79,7 +79,7 @@ def test_a_snapshot_that_cannot_be_provisioned_is_logged_and_the_warmup_goes_on(
         raise OSError("the snapshot directory cannot be written")
 
     monkeypatch.setattr(storage_common, "using_gcs", lambda: False)
-    monkeypatch.setattr(mds_provisioning, "ensure_snapshot_available", _unwritable)
+    monkeypatch.setattr(mds_provisioning, "provision_ahead_of_requests", _unwritable)
     monkeypatch.setattr(mds_cache, "load_explorer_files", lambda: calls.append("explorer files"))
     monkeypatch.setattr(mds_verifier, "get_mds_verifier", lambda: calls.append("metadata"))
 
@@ -92,7 +92,7 @@ def test_a_snapshot_that_cannot_be_provisioned_is_logged_and_the_warmup_goes_on(
 def test_the_warmup_derives_the_explorers_files_before_indexing_the_metadata(monkeypatch):
     calls = []
     monkeypatch.setattr(storage_common, "using_gcs", lambda: False)
-    monkeypatch.setattr(mds_provisioning, "ensure_snapshot_available", lambda: calls.append("provision"))
+    monkeypatch.setattr(mds_provisioning, "provision_ahead_of_requests", lambda: calls.append("provision"))
     monkeypatch.setattr(mds_cache, "load_explorer_files", lambda: calls.append("explorer files"))
     monkeypatch.setattr(mds_verifier, "get_mds_verifier", lambda: calls.append("metadata"))
 

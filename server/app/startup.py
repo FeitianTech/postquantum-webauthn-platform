@@ -37,9 +37,11 @@ def _run_background_warmup() -> None:
             logger.warning("Background cloud storage warm-up failed.", exc_info=True)
 
     # The MDS snapshot is provisioned at runtime rather than shipped in the
-    # image, so a cold instance fetches it here instead of on the first request.
+    # image, so a cold instance tries for it here, ahead of its requests. Cloud
+    # Run gives this thread CPU only while a request is served: when the try
+    # finds none, the first request that needs the snapshot provisions it.
     try:
-        mds_provisioning.ensure_snapshot_available()
+        mds_provisioning.provision_ahead_of_requests()
     except Exception:
         logger.warning("Background MDS snapshot provisioning failed.", exc_info=True)
 

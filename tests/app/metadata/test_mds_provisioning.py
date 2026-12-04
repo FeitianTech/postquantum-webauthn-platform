@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import builtins
 import json
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -183,6 +184,88 @@ def test_snapshot_is_unavailable_without_cloud_storage_or_upstream(static_root, 
     monkeypatch.setenv("FIDO_SERVER_MDS_FETCH_UPSTREAM", "0")
 
     assert provisioning.ensure_snapshot_available() == "unavailable"
+
+
+# -- the warm-up's try, ahead of the requests ----------------------------------------
+#
+# Cloud Run gives an instance CPU only while it serves a request, so the download the
+# warm-up starts stalls after a lone request and the bucket drops it. That try settles
+# nothing: the first request that needs the snapshot provisions it.
+
+
+def test_the_set_the_warmup_took_serves_the_requests_after_it(static_root, gcs):
+    snapshot_sets.publish(snapshot_version(8))
+
+    assert provisioning.provision_ahead_of_requests() == "gcs"
+    assert _local(static_root) == snapshot_version(8)
+    downloads = len(gcs.download_options)
+    assert provisioning.ensure_snapshot_available() == "gcs"
+    assert len(gcs.download_options) == downloads
+
+
+def test_local_files_settle_the_warmup_without_touching_cloud_storage(static_root, gcs):
+    _write_all(static_root)
+
+    assert provisioning.provision_ahead_of_requests() == "local"
+    assert provisioning.ensure_snapshot_available() == "local"
+    assert gcs.download_options == []
+
+
+def test_a_download_the_warmup_could_not_finish_is_left_to_the_first_request(static_root, gcs, caplog):
+    pointer = snapshot_sets.publish(snapshot_version(8)).pointer
+    blob = pointer["set"] + mds_files.BLOB
+    gcs.failing[blob] = fake_gcs.ServiceUnavailable("the connection was dropped")
+
+    with caplog.at_level(logging.INFO, logger=provisioning.__name__):
+        assert provisioning.provision_ahead_of_requests() is None
+    assert provisioning.missing_snapshot_files() == provisioning.SNAPSHOT_FILENAMES
+    # What a download without the CPU comes to: a line of information, no warning.
+    said = [(record.levelname, record.getMessage()) for record in caplog.records]
+    assert [level for level, message in said if "ahead of the requests" in message] == ["INFO"]
+    assert "the connection was dropped" in caplog.text
+    assert "WARNING" not in [level for level, _message in said]
+
+    del gcs.failing[blob]
+    assert provisioning.ensure_snapshot_available() == "gcs"
+    assert _local(static_root) == snapshot_version(8)
+
+
+def test_a_download_a_request_could_not_finish_is_a_warning(static_root, gcs, monkeypatch, caplog):
+    gcs.failing[snapshot_sets.pointer_name()] = fake_gcs.ServiceUnavailable("bucket unreachable")
+    monkeypatch.setenv("FIDO_SERVER_MDS_FETCH_UPSTREAM", "0")
+
+    assert provisioning.ensure_snapshot_available() == "unavailable"
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert warnings[0] == "Could not download the MDS snapshot set from Cloud Storage: bucket unreachable"
+
+
+def test_the_warmup_leaves_the_upstream_refresh_to_a_request(static_root, gcs, monkeypatch):
+    monkeypatch.setenv("FIDO_SERVER_MDS_FETCH_UPSTREAM", "1")
+    refreshes = []
+
+    def _refresh(argv):
+        refreshes.append(argv)
+        for name, data in snapshot_version(9).items():
+            mds_files.write_file(static_root / name, data)
+        return 0
+
+    monkeypatch.setattr(update_mds_snapshot, "main", _refresh)
+
+    # An empty bucket: the warm-up finds no snapshot and asks the FIDO Alliance for none.
+    assert provisioning.provision_ahead_of_requests() is None
+    assert refreshes == []
+    assert provisioning.ensure_snapshot_available() == "upstream"
+    assert refreshes == [[]]
+
+
+def test_the_warmup_keeps_what_a_request_settled_before_it(static_root, monkeypatch):
+    monkeypatch.setattr(provisioning.cloud, "gcs_enabled", lambda: False)
+    monkeypatch.setenv("FIDO_SERVER_MDS_FETCH_UPSTREAM", "0")
+
+    assert provisioning.ensure_snapshot_available() == "unavailable"
+    _write_all(static_root)
+    # Once per process: the warm-up does not look again.
+    assert provisioning.provision_ahead_of_requests() == "unavailable"
 
 
 def test_an_empty_bucket_falls_through_to_an_upstream_refresh_it_publishes(static_root, gcs, monkeypatch):

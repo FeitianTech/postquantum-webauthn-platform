@@ -279,7 +279,7 @@ the worker gives back the memory of a burst of large requests) for itself, and
 | `FIDO_SERVER_MDS_GCS_PREFIX` | `mds` | The snapshot's prefix in the bucket |
 | `FIDO_SERVER_MDS_FETCH_UPSTREAM` | as `FIDO_SERVER_GCS_ENABLED` | Let provisioning fetch the BLOB from the FIDO Alliance as a last resort |
 | `FIDO_SERVER_MDS_POINTER_CHECK_SECONDS` | `900` | How often a running instance looks for a newer snapshot set |
-| `FIDO_SERVER_BACKGROUND_WARMUP` | on on Cloud Run | Provision the snapshot and fill the caches when a worker starts |
+| `FIDO_SERVER_BACKGROUND_WARMUP` | on on Cloud Run | Try for the snapshot (local files, then the bucket) and fill the caches when a worker starts, ahead of the requests |
 | `FIDO_SERVER_WEB_EXPORT_ROOT` | `web/out` (`/app/web/out` in the image) | The UI's static export, served at `/` |
 | `ENABLE_GITHUB_LOGGING` | on when `GITHUB_TOKEN` is set | Log each registration and uploaded metadata file, within the log's daily budgets, to the credential log repository; `0` turns it off |
 | `GITHUB_TOKEN` | none | The token the log writes with; without it nothing is logged |

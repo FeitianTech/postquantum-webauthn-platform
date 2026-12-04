@@ -1,11 +1,12 @@
 """A cold instance's MDS endpoints wait for the snapshot's provisioning.
 
-On Cloud Run the snapshot is provisioned in the background when a worker starts
-(``startup.start_background_warmup``): from Cloud Storage, the BLOB and its meta
-downloaded, then verified and derived (docs/MDS_SNAPSHOT.md). The routes
-that read it wait for that provisioning rather than answer, meanwhile, as if
-there were no snapshot; the index page does not wait, so a cold instance's first
-page is not held (its explorer then asks the API, which waits).
+On Cloud Run the warm-up tries for the snapshot in the background when a worker
+starts (``startup.start_background_warmup``): from Cloud Storage, the BLOB and its
+meta downloaded, then verified and derived (docs/MDS_SNAPSHOT.md). The routes
+that read it wait for that try rather than answer, meanwhile, as if there were no
+snapshot, and provision it themselves when the try found none; the index page does
+not wait, so a cold instance's first page is not held (its explorer then asks the
+API, which waits).
 """
 from __future__ import annotations
 
@@ -13,7 +14,9 @@ import threading
 
 import pytest
 
+from server.app import startup
 from server.app.config.web_export import WEB_EXPORT_ROOT_KEY
+from server.app.mds import files as mds_files
 from server.app.mds import provisioning as mds_provisioning
 from server.app.mds import sets as snapshot_sets
 from server.app.storage import github_mirror
@@ -32,16 +35,31 @@ FIXTURE_ENTRIES = 32
 
 
 @pytest.fixture
-def slow_provisioning(monkeypatch, tmp_path, metadata_state, fixture_blob_root):
-    """A warm-up thread provisioning the fixture snapshot from a Cloud Storage that
-    answers only once the test releases it. Yields the release."""
+def cold_instance(monkeypatch, tmp_path, metadata_state, fixture_blob_root):
+    """An instance with no snapshot yet, and a Cloud Storage holding the fixture's as
+    its set. Returns the bucket and the pointer to the set."""
 
     target = tmp_path / "mds-snapshot"
     target.mkdir()
     monkeypatch.setenv("FIDO_SERVER_MDS_SNAPSHOT_DIR", str(target))
     monkeypatch.setattr(mds_provisioning, "_provision_state", {"attempted": False, "source": None})
     monkeypatch.setattr(mds_provisioning, "_provision_lock", threading.Lock())
+    monkeypatch.delenv("FIDO_SERVER_MDS_GCS_PREFIX", raising=False)
+    monkeypatch.setattr(mds_provisioning.cloud, "gcs_enabled", lambda: True)
+    bucket = fake_gcs.install(monkeypatch)
+    published = snapshot_sets.publish({
+        name: (mds_fixture.SNAPSHOT_DIR / name).read_bytes()
+        for name in mds_provisioning.SNAPSHOT_FILENAMES
+    })
+    return bucket, published.pointer
 
+
+@pytest.fixture
+def slow_provisioning(cold_instance):
+    """A warm-up thread taking the fixture snapshot from a Cloud Storage that
+    answers only once the test releases it. Yields the release."""
+
+    bucket, _pointer = cold_instance
     downloading = threading.Event()
     release = threading.Event()
 
@@ -49,16 +67,9 @@ def slow_provisioning(monkeypatch, tmp_path, metadata_state, fixture_blob_root):
         downloading.set()
         release.wait(10)
 
-    monkeypatch.delenv("FIDO_SERVER_MDS_GCS_PREFIX", raising=False)
-    monkeypatch.setattr(mds_provisioning.cloud, "gcs_enabled", lambda: True)
-    bucket = fake_gcs.install(monkeypatch)
-    snapshot_sets.publish({
-        name: (mds_fixture.SNAPSHOT_DIR / name).read_bytes()
-        for name in mds_provisioning.SNAPSHOT_FILENAMES
-    })
     bucket.on_download.append(download)
 
-    warmup = threading.Thread(target=mds_provisioning.ensure_snapshot_available, daemon=True)
+    warmup = threading.Thread(target=mds_provisioning.provision_ahead_of_requests, daemon=True)
     warmup.start()
     try:
         assert downloading.wait(5), "the warm-up never started provisioning"
@@ -68,6 +79,21 @@ def slow_provisioning(monkeypatch, tmp_path, metadata_state, fixture_blob_root):
         release.set()
         warmup.join(10)
         assert not warmup.is_alive()
+
+
+@pytest.fixture
+def failed_warmup(cold_instance):
+    """A cold instance whose warm-up has run and found no snapshot: its download was
+    one no request gave the CPU to, and the bucket dropped it. The warm-up went on
+    to ask for the explorer's files and the metadata index of no snapshot; the
+    bucket answers again."""
+
+    bucket, pointer = cold_instance
+    blob = pointer["set"] + mds_files.BLOB
+    bucket.failing[blob] = fake_gcs.ServiceUnavailable("the connection was dropped")
+    startup._run_background_warmup()
+    assert mds_provisioning.missing_snapshot_files() == mds_provisioning.SNAPSHOT_FILENAMES
+    del bucket.failing[blob]
 
 
 def _get_in_a_thread(client, path):
@@ -121,6 +147,17 @@ def test_the_explorer_list_waits_and_then_is_served(slow_provisioning, client):
         thread.join(10)
     with answer["response"] as response:
         assert response.status_code == 200
+
+
+def test_a_request_provisions_the_snapshot_the_warmup_could_not_download(failed_warmup, client):
+    # The list is what a page asks for first, and nothing but the provisioning
+    # stands behind it (the info route also follows the bucket's pointer).
+    with client.get("/assets/mds/fido-mds3.explorer.list.json") as listed:
+        assert listed.status_code == 200
+    response = client.get("/api/mds/metadata/info")
+
+    assert response.status_code == 200
+    assert response.get_json()["entryCount"] == FIXTURE_ENTRIES
 
 
 def test_the_page_does_not_wait(slow_provisioning, make_app, export_root):
@@ -211,3 +248,20 @@ def test_an_advanced_registration_waits_and_then_finds_its_authenticator(slow_pr
 
     assert response.status_code == 200, response.get_json()
     assert response.get_json()["attestationSummary"]["metadata"]["available"] is True
+
+
+def test_a_registration_finds_its_authenticator_after_a_warmup_that_found_no_snapshot(failed_warmup, stores, client):
+    begin = client.post("/api/register/begin?email=user@example.com", json={"credentials": []})
+    assert begin.status_code == 200, begin.get_json()
+    challenge = unb64u(begin.get_json()["publicKey"]["challenge"])
+
+    response = client.post(
+        "/api/register/complete?email=user@example.com",
+        json=registration_payload(_fixture_authenticator(), challenge=challenge),
+        headers={"Origin": ORIGIN},
+    )
+
+    assert response.status_code == 200, response.get_json()
+    summary = response.get_json()["storedCredential"]["properties"]["attestationSummary"]
+    assert summary["metadata"]["available"] is True
+    assert "metadata_not_available" not in summary.get("warnings", [])

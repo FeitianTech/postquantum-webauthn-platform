@@ -27,6 +27,14 @@ GCS setting: on by default in a deployed service, off by default locally so a
 first request never blocks on a 10 MB download. With every tier unavailable the
 application still starts and serves; the metadata APIs report that no snapshot
 is available, exactly as they already did for a missing snapshot.
+
+A request that needs the snapshot runs the tiers, once per process
+(``ensure_snapshot_available``). The warm-up of a cold instance tries the first
+two before any request needs them (``provision_ahead_of_requests``), and a try
+that finds no snapshot settles nothing: Cloud Run gives an instance CPU only
+while it serves a request, so a download started when the worker starts stalls
+once the request that started the instance is answered, and proves nothing about
+the bucket.
 """
 from __future__ import annotations
 
@@ -52,6 +60,7 @@ __all__ = [
     "ensure_snapshot_available",
     "follow_newer_snapshot",
     "missing_snapshot_files",
+    "provision_ahead_of_requests",
     "upstream_refresh_enabled",
     "write_snapshot_file",
 ]
@@ -134,9 +143,12 @@ def _derived_set(pointer: dict, *, timeout: float | None = None) -> dict[str, by
     return files
 
 
-def _download_set_from_gcs() -> dict | None:
+def _download_set_from_gcs(*, ahead: bool = False) -> dict | None:
     """Fetch the set the bucket's pointer names; return the pointer, or None
-    when there is no usable pointer or its set cannot be read and verified."""
+    when there is no usable pointer or its set cannot be read and verified.
+
+    A failure is a warning in a request, which had the CPU for it, and one line
+    of information ``ahead`` of the requests, where a stalled download is expected."""
 
     if not cloud.gcs_enabled():
         return None
@@ -146,7 +158,14 @@ def _download_set_from_gcs() -> dict | None:
             return None
         files = _derived_set(pointer)
     except Exception as exc:
-        logger.warning("Could not download the MDS snapshot set from Cloud Storage: %s", exc)
+        if ahead:
+            logger.info(
+                "The MDS snapshot set was not downloaded from Cloud Storage ahead of the requests; "
+                "the first that needs it downloads it: %s",
+                exc,
+            )
+        else:
+            logger.warning("Could not download the MDS snapshot set from Cloud Storage: %s", exc)
         return None
     _write_set(files)
     return pointer
@@ -186,37 +205,26 @@ def _publish_to_gcs() -> None:
     logger.info("Publishing the MDS snapshot to Cloud Storage: %s.", result.outcome)
 
 
-def ensure_snapshot_available(*, force: bool = False) -> str:
-    """Materialise the MDS snapshot into the snapshot directory.
+def _local_or_gcs(*, ahead: bool) -> str | None:
+    """Tiers 1 and 2: ``"local"`` with every file on disk, ``"gcs"`` once the
+    bucket's set is written beside them, else None."""
 
-    Returns the tier that satisfied the request: ``"local"``, ``"gcs"``,
-    ``"upstream"`` or ``"unavailable"``. Runs at most once per process unless
-    ``force`` is set, so the threads of a cold instance share one download.
-    """
+    missing = missing_snapshot_files()
+    if not missing:
+        return "local"
+    logger.info(
+        "MDS snapshot files missing locally (%s); provisioning.",
+        ", ".join(missing),
+    )
+    return "gcs" if _download_set_from_gcs(ahead=ahead) is not None else None
 
-    with _provision_lock:
-        if _provision_state["attempted"] and not force:
-            return str(_provision_state["source"])
 
-        missing = missing_snapshot_files()
-        if not missing:
-            source = "local"
-        else:
-            logger.info(
-                "MDS snapshot files missing locally (%s); provisioning.",
-                ", ".join(missing),
-            )
-            if _download_set_from_gcs() is not None:
-                source = "gcs"
-            elif upstream_refresh_enabled() and _refresh_from_upstream():
-                source = "upstream"
-                _publish_to_gcs()
-            else:
-                source = "unavailable"
+def _settle(source: str) -> None:
+    """Record the process's provisioning (the caller holds its lock) and say where
+    the snapshot came from."""
 
-        _provision_state["attempted"] = True
-        _provision_state["source"] = source
-
+    _provision_state["attempted"] = True
+    _provision_state["source"] = source
     if source == "unavailable":
         logger.warning(
             "No FIDO MDS snapshot is available. Run "
@@ -225,6 +233,53 @@ def ensure_snapshot_available(*, force: bool = False) -> str:
         )
     elif source != "local":
         logger.info("Provisioned the FIDO MDS snapshot from %s.", source)
+
+
+def ensure_snapshot_available(*, force: bool = False) -> str:
+    """Materialise the MDS snapshot into the snapshot directory.
+
+    Returns the tier that satisfied the request: ``"local"``, ``"gcs"``,
+    ``"upstream"`` or ``"unavailable"``. Runs at most once per process unless
+    ``force`` is set, so the threads of a cold instance share one download; a
+    warm-up that found no snapshot (``provision_ahead_of_requests``) was not it.
+    """
+
+    with _provision_lock:
+        if _provision_state["attempted"] and not force:
+            return str(_provision_state["source"])
+
+        source = _local_or_gcs(ahead=False)
+        if source is None:
+            if upstream_refresh_enabled() and _refresh_from_upstream():
+                source = "upstream"
+                _publish_to_gcs()
+            else:
+                source = "unavailable"
+        _settle(source)
+
+    return source
+
+
+def provision_ahead_of_requests() -> str | None:
+    """The warm-up's try, when a worker starts: the local files, else the bucket's set.
+
+    Returns the process's provisioning, which a snapshot found here settles as a
+    request's would, or None when it found none: that settles nothing, and the
+    first request that needs the snapshot provisions it
+    (``ensure_snapshot_available``). Cloud Run gives an instance CPU only while it
+    serves a request, so this try goes on only as long as requests keep coming:
+    after the lone request that started an instance the download stalls and the
+    bucket drops the connection. A request has the CPU for its own download, and
+    only a request goes on to the FIDO Alliance (tier 3) when the bucket fails it.
+    """
+
+    with _provision_lock:
+        if _provision_state["attempted"]:
+            return str(_provision_state["source"])
+
+        source = _local_or_gcs(ahead=True)
+        if source is not None:
+            _settle(source)
 
     return source
 
@@ -286,16 +341,17 @@ def follow_newer_snapshot() -> bool:
 
 
 def waits_for_the_snapshot(view):
-    """A route that reads the MDS snapshot waits for a provisioning under way.
+    """A route that reads the MDS snapshot waits for it to be provisioned.
 
-    A cold instance provisions the snapshot in the background (from Cloud
+    A cold instance tries for the snapshot in the background (from Cloud
     Storage: the BLOB and its meta downloaded, then about 0.7 s of CPU to verify
     and derive; ``startup.start_background_warmup``); until that finishes the
     route would answer as if there were no snapshot. The MDS routes read it, and
     so does a registration's own lookup of its authenticator (the attestation
     checks' root validation and metadata entry), which would otherwise record,
     for good, that no metadata was available. ``ensure_snapshot_available``
-    waits on the provisioning's lock, and after the first attempt returns at once.
+    waits on the provisioning's lock, provisions the snapshot itself when the
+    warm-up found none, and after the process's one attempt returns at once.
     """
 
     @functools.wraps(view)
