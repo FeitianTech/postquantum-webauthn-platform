@@ -1216,6 +1216,37 @@ def test_a_run_that_fails_is_logged_and_the_process_tries_again_later(outbox, mo
     with caplog.at_level(logging.WARNING, logger=github_outbox.__name__):
         github_outbox.schedule_flush(_Deliverer())
     assert "Could not flush the credential log outbox" in caplog.text
+    # With its traceback: this is no stalled listing.
+    assert "OSError: listing failed" in caplog.text
+
+    clock.now += github_outbox.FLUSH_INTERVAL_SECONDS
+    deliverer = _Deliverer()
+    github_outbox.schedule_flush(deliverer)
+    assert deliverer.paths == ["logs/unknown/one.json"]
+
+
+def test_a_run_the_bucket_was_not_reached_for_is_a_line_of_information(bucket_outbox, monkeypatch, clock, caplog):
+    # On Cloud Run a run's request is answered before its listing: the CPU goes, the bucket
+    # drops the connection, and the client gives up when its retry time has passed.
+    github_outbox.enqueue([_entry("one")])
+    names = bucket_outbox.backend.names
+    failures = [fake_gcs.RetryError("Timeout of 30.0s exceeded, last exception: the connection was dropped")]
+
+    def _times_out_once(self):
+        if failures:
+            raise failures.pop()
+        return names(self)
+
+    monkeypatch.setattr(bucket_outbox.backend, "names", _times_out_once)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=github_outbox.__name__):
+        github_outbox.schedule_flush(_Deliverer())
+    (record,) = caplog.records
+    assert record.levelname == "INFO" and record.exc_info is None
+    assert record.getMessage() == (
+        "Could not reach the credential log outbox in time; the next run tries again: "
+        "Timeout of 30.0s exceeded, last exception: the connection was dropped"
+    )
 
     clock.now += github_outbox.FLUSH_INTERVAL_SECONDS
     deliverer = _Deliverer()

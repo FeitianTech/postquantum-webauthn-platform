@@ -34,6 +34,10 @@ class ServiceUnavailable(Exception):
     """A GCS error the client does not retry here, so a failing read fails at once."""
 
 
+class RetryError(Exception):
+    """The client giving up on a call it retried for its whole retry time."""
+
+
 class Bucket:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, int]] = {}
@@ -161,7 +165,7 @@ def install(monkeypatch, *stores) -> Bucket:
 
     bucket = Bucket()
     exceptions = types.SimpleNamespace(
-        NotFound=NotFound, PreconditionFailed=PreconditionFailed, GoogleAPICallError=OSError, RetryError=OSError
+        NotFound=NotFound, PreconditionFailed=PreconditionFailed, GoogleAPICallError=OSError, RetryError=RetryError
     )
     monkeypatch.setitem(vars(cloud), "gcs_exceptions", exceptions)
     # The client library's retry policy is what the calls are given; the fake

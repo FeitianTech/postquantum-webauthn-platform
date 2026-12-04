@@ -331,6 +331,15 @@ def test_a_download_can_be_bounded_to_one_short_attempt(monkeypatch):
     assert bucket.download_options[-1] == ("mds/current.json", {"retry": "the client's retry"})
 
 
+def test_a_retry_that_ran_out_of_time_is_told_from_a_call_the_bucket_refused():
+    exceptions = importlib.import_module("google.api_core.exceptions")
+    timed_out = exceptions.RetryError("Timeout of 30.0s exceeded", ConnectionError("the connection was dropped"))
+
+    assert cloud.retry_timed_out(timed_out)
+    assert not cloud.retry_timed_out(exceptions.Forbidden("the bucket refused the call"))
+    assert not cloud.retry_timed_out(OSError("a failure of this machine's"))
+
+
 def test_every_call_is_given_the_client_librarys_retry_within_a_bound(monkeypatch):
     """No loop of our own around the client's: its DEFAULT_RETRY, for 30 s at most."""
 

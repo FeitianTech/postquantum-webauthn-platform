@@ -220,7 +220,9 @@ the visitor's error.
   request has queued an entry; so an entry another process queued and never delivered waits up
   to 10 minutes for an idle one. On Cloud Run a run has CPU only while a request is served: one
   that stalls resumes with the requests that follow, and a stopped instance leaves its entries
-  to the next instance's first request. A run delivers at most 20 entries; one that finds
+  to the next instance's first request. A stalled call that the bucket drops ends its run once
+  the client's retry time (30 s) has passed (`cloud.retry_timed_out`): one `INFO` line, no
+  warning, and the next run tries again. A run delivers at most 20 entries; one that finds
   nothing queued stops at that listing and takes no lease.
 - **One flusher at a time.** A run holds the outbox's lease for 300 s: on Cloud Storage the
   `lease` object, written only at the generation it was read at (as the stores write), so of

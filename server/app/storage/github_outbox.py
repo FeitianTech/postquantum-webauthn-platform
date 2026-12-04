@@ -619,9 +619,14 @@ def _run(deliver: Callable[[OutboxEntry], Delivery]) -> None:
     try:
         run = flush(deliver)
         FLUSH.not_before, FLUSH.empty = run.not_before, run.empty
-    except Exception:
+    except Exception as exc:
         FLUSH.empty = False
-        logger.warning("Could not flush the credential log outbox", exc_info=True)
+        if cloud.retry_timed_out(exc):
+            # What a run comes to when its request is answered before its listing: expected
+            # on Cloud Run, and the next run tries again.
+            logger.info("Could not reach the credential log outbox in time; the next run tries again: %s", exc)
+        else:
+            logger.warning("Could not flush the credential log outbox", exc_info=True)
 
 
 def _work(deliver: Callable[[OutboxEntry], Delivery]) -> None:

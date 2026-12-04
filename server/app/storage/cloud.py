@@ -20,6 +20,7 @@ __all__ = [
     "list_blob_names",
     "list_blob_stats",
     "normalise_blob_prefix",
+    "retry_timed_out",
     "upload_bytes",
     "upload_bytes_at_generation",
     "upload_bytes_if_generation",
@@ -66,6 +67,18 @@ def _retry() -> Any:
 
 def _not_found_error() -> type:
     return _lazy("gcs_exceptions").NotFound
+
+
+def retry_timed_out(exc: BaseException) -> bool:
+    """Whether ``exc`` is the client library giving up on a call it retried for
+    ``_RETRY_TIMEOUT_SECONDS``: the bucket was not reached, and refused nothing.
+
+    On Cloud Run that is also what becomes of a call still going once its request
+    is answered: the instance has CPU only while it serves one, and the bucket
+    drops the stalled connection.
+    """
+
+    return isinstance(exc, _lazy("gcs_exceptions").RetryError)
 
 
 def gcs_enabled() -> bool:
