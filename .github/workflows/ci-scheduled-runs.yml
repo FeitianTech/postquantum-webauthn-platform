@@ -9,10 +9,15 @@ on:
 
 # Scheduled workflows fail where nobody looks: the MDS canary failed daily from
 # 2026-09-19 until a push happened to break main as well. This job puts a
-# warning on every push and pull request while a scheduled workflow's latest run
-# has failed. It only reads run history -- no checkout, nothing from the
-# repository executes -- and it never fails the build itself. (Issues are
-# disabled on this repository, so there is nowhere to open one.)
+# warning on every push and pull request while a scheduled workflow is not
+# running (GitHub disables the scheduled workflows of a public repository after
+# 60 days without activity), is overdue (GitHub drops scheduled runs at busy
+# times), or its latest run has failed. It only reads the workflows' state and
+# run history -- no checkout, nothing from the repository executes -- and it
+# never fails the build itself. (Issues are disabled on this repository, so
+# there is nowhere to open one.) It enables nothing: GitHub took down the
+# best-known keep-alive action under its terms of service
+# (docs/MDS_SNAPSHOT.md).
 permissions:
   actions: read
 
@@ -27,7 +32,7 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Warn about failing scheduled workflows
+      - name: Warn about scheduled workflows that are disabled, overdue or failing
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -35,29 +40,41 @@ jobs:
         run: |
           set -euo pipefail
 
-          # "<workflow file> <events whose runs count>". Only runs on ${BRANCH}
-          # are read, so pull-request runs never count. A manual re-run after a
-          # fix counts, and so does a ci-security push to ${BRANCH}: it runs the
-          # same gates as the weekly schedule.
+          # "<workflow file> <events whose runs count> <days>". Only runs on
+          # ${BRANCH} are read, so pull-request runs never count. A manual re-run
+          # after a fix counts, and so does a ci-security push to ${BRANCH}: it
+          # runs the same gates as the weekly schedule. A workflow whose latest
+          # counted run is more than <days> old is overdue: a twice-daily, a
+          # yearly and a weekly schedule, each with room for GitHub's delays.
           checks=(
-            "update-fido-mds.yml schedule,workflow_dispatch"
-            "update-footer-year.yml schedule,workflow_dispatch"
-            "ci-security.yml schedule,workflow_dispatch,push"
+            "update-fido-mds.yml schedule,workflow_dispatch 3"
+            "update-footer-year.yml schedule,workflow_dispatch 370"
+            "ci-security.yml schedule,workflow_dispatch,push 10"
           )
 
           {
             echo "### Scheduled workflows on ${BRANCH}"
             echo
-            echo "| Workflow | Latest run | Result |"
-            echo "|---|---|---|"
+            echo "| Workflow | State | Latest run | Result |"
+            echo "|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
 
           for entry in "${checks[@]}"; do
-            read -r workflow events <<< "$entry"
+            read -r workflow events days <<< "$entry"
+            # active, or why its schedule does not run: disabled_inactivity,
+            # disabled_manually.
+            if state=$(gh api "repos/${REPO}/actions/workflows/${workflow}" --jq '.state'); then
+              if [ "$state" != "active" ]; then
+                echo "::warning title=Scheduled workflow not running::${workflow} is ${state}: enable it under Actions, or with: gh workflow enable ${workflow}"
+              fi
+            else
+              state="unreadable"
+              echo "::warning title=Scheduled workflow unreadable::Could not read the state of ${workflow}."
+            fi
             if ! runs=$(gh run list --repo "$REPO" --workflow "$workflow" --branch "$BRANCH" \
                 --limit 50 --json event,status,conclusion,url,createdAt); then
               echo "::warning title=Scheduled workflow unreadable::Could not read the runs of ${workflow}."
-              echo "| ${workflow} | - | could not read runs |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| ${workflow} | ${state} | - | could not read runs |" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             # The newest finished run of a counted event; cancelled and skipped
@@ -69,14 +86,18 @@ jobs:
                 | select(.event as $e | ($events | split(",")) | index($e))
               ][0] // empty' <<< "$runs")
             if [ -z "$latest" ]; then
-              echo "| ${workflow} | - | no finished run yet |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| ${workflow} | ${state} | - | no finished run yet |" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             conclusion=$(jq -r '.conclusion' <<< "$latest")
             created=$(jq -r '.createdAt' <<< "$latest")
             url=$(jq -r '.url' <<< "$latest")
-            echo "| ${workflow} | [${created}](${url}) | ${conclusion} |" >> "$GITHUB_STEP_SUMMARY"
+            age=$(jq -r '(now - (.createdAt | fromdateiso8601)) / 86400 | floor' <<< "$latest")
+            echo "| ${workflow} | ${state} | [${created}](${url}) | ${conclusion}, ${age} days ago |" >> "$GITHUB_STEP_SUMMARY"
             if [ "$conclusion" != "success" ]; then
               echo "::warning title=Scheduled workflow failing::${workflow}: latest run ${conclusion} at ${created} - ${url}"
+            fi
+            if [ "$age" -gt "$days" ]; then
+              echo "::warning title=Scheduled workflow overdue::${workflow}: its latest run was ${age} days ago (${created}); its schedule is due at least every ${days} days."
             fi
           done

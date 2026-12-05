@@ -288,3 +288,15 @@ the bucket within about twelve hours of the FIDO Alliance publishing it, and run
 instances within fifteen minutes after that. It signs in to Google through Workload
 Identity Federation, with no key stored in GitHub (set-up: `deploy/README.md`, "One-time
 setup: the MDS publisher").
+
+GitHub does not promise the schedule. It starts scheduled runs late at busy times and
+drops some, and in a public repository it disables every scheduled workflow after 60 days
+without repository activity: this one, the weekly `ci-security.yml` run and
+`update-footer-year.yml`. Nothing fails then: the pointer keeps naming the last set
+published, production keeps serving it, and the snapshot only grows older. A disabled
+workflow runs again once someone enables it, under Actions or with
+`gh workflow enable update-fido-mds.yml`; GitHub's notifications about a scheduled
+workflow go to whoever last changed its `cron` line. `ci-scheduled-runs.yml` names a
+workflow that is disabled, or whose latest run is older than its schedule allows, on every
+push and pull request. No workflow keeps the schedules alive by itself: GitHub took down
+the best-known action for that under its terms of service (April 2025).

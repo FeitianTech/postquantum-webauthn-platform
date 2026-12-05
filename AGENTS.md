@@ -378,13 +378,15 @@ deliberate change (the characterization goldens show what it changes).
   `ci-security.yml` (`pip-audit`, `npm audit --audit-level=moderate` in `web/`, Trivy on the
   image; fix the dependency, never widen a threshold), `ci-repository.yml` (actionlint, and on a
   push `tools/commit_messages.py` over the pushed commits), `ci-scheduled-runs.yml` (warns while a
-  scheduled workflow's latest run on `main` has failed: add any new scheduled workflow to its
-  list).
+  scheduled workflow is disabled or overdue, or its latest run on `main` has failed: add any
+  new scheduled workflow to its list, with the days its schedule allows).
 - Every action is pinned to a commit SHA (or an image digest) with its version in a trailing
   comment. No workflow pushes to `main`: `update-footer-year.yml` opens pull requests through
   `.github/actions/open-bot-pr` (merge them by rebase or cherry-pick, so each commit keeps a
   one-line message); `update-fido-mds.yml` publishes a newer verified MDS snapshot to the
-  bucket twice a day, signed in through Workload Identity Federation (no key in GitHub).
+  bucket twice a day, signed in through Workload Identity Federation (no key in GitHub). No
+  workflow keeps the schedules alive either, by a commit or by enabling them on a timer
+  (docs/MDS_SNAPSHOT.md, "Publishing a snapshot to Cloud Storage").
 - Coverage is a gate: `.coveragerc`'s floor and `web/vitest.config.mts`'s (every logic file at
   100 %).
 - `npm ci` everywhere. If a lock regeneration drops foreign-platform native builds, delete
