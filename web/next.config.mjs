@@ -14,7 +14,11 @@ export default function nextConfig(phase) {
     // Tests and fixtures are type-checked by `npm run typecheck`; the build only
     // checks what it ships, so the image does not need the test fixtures.
     typescript: { tsconfigPath: 'tsconfig.build.json' },
-    eslint: { ignoreDuringBuilds: true },
+    // Next keeps no AGENTS.md of its own here (`next dev` would write one), and
+    // stops no build to recommend a release, as it would one that a coding agent
+    // runs: ci-security.yml's `npm audit` is what says a release is due.
+    agentRules: false,
+    experimental: { agentUpgrade: false },
     ...(developing
       ? {
           // `npm run dev` beside a local Flask: the API and the MDS explorer's files

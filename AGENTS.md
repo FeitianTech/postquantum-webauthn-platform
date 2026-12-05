@@ -41,7 +41,7 @@ only what a first visitor needs, and this file only rules, commands and a map.
 
 - `server/app/`: the Flask app (factory, config, routes, WebAuthn, storage, the visitor session,
   decoder, MDS).
-- `web/`: the UI (Next.js 15 Pages Router, TypeScript, Tailwind CSS v4). `web/src/logic` is
+- `web/`: the UI (Next.js 16 Pages Router, TypeScript, Tailwind CSS v4). `web/src/logic` is
   its DOM-free logic in plain JavaScript; `web/e2e` its Playwright tests.
 - `tests/`: `app/` (the Flask app, tooling guards, characterization; `python_fido2_vectors.py`
   holds the vectors taken from python-fido2's own tests), `pqc/`, `fixtures/` (the MDS fixture
@@ -390,9 +390,8 @@ deliberate change (the characterization goldens show what it changes).
 - Coverage is a gate: `.coveragerc`'s floor and `web/vitest.config.mts`'s (every logic file at
   100 %).
 - `npm ci` everywhere. If a lock regeneration drops foreign-platform native builds, delete
-  `node_modules` and the lock and `npm install` from clean (npm/cli#4828). `web/package.json`
-  overrides Next 15's pinned `postcss`. The site stays on Next 15, TypeScript 5 (which Next 15's
-  build checks with) and Node 22.
+  `node_modules` and the lock and `npm install` from clean (npm/cli#4828). The site stays on
+  Next 16, built with webpack (docs/DESIGN.md, "Browser security"), TypeScript 5 and Node 22.
 - No bot opens dependency pull requests (there is no `.github/dependabot.yml`):
   `ci-security.yml`'s audits, on every push and weekly, are the alert, and a dependency moves by
   hand when one fails or a change needs it.

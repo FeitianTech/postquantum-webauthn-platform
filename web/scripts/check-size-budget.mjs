@@ -26,9 +26,12 @@ export const BUDGET = {
     // raised on 2026-11-16 by the 1,578 bytes the deletions' signal to the browser measured, and
     // by the 400 bytes an authentication's findings and its User handle row measured; and on
     // 2026-11-25 by the 113 bytes that saying what a browser's SecurityError means measured.
-    'index.html': { raw: 462891, gzip: 143360 },
-    '404.html': { raw: 355328, gzip: 110592 },
-    '500.html': { raw: 355328, gzip: 110592 },
+    // Raised on 2026-12-04 by what Next.js 16 measured over Next.js 15, its own runtime chunk
+    // 9,586 bytes larger and the site's chunks smaller: 2,625 bytes and 2,294 gzipped here,
+    // 9,347 and 3,743 on the error pages.
+    'index.html': { raw: 465516, gzip: 145654 },
+    '404.html': { raw: 364675, gzip: 114335 },
+    '500.html': { raw: 364675, gzip: 114335 },
   },
   chunks: {
     // Measured on 2026-11-04, once the last ceremony's response opened its parts in the Codec.

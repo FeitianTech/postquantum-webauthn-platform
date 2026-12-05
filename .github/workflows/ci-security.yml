@@ -68,10 +68,10 @@ jobs:
       # web/ is the site's UI. Its tree is the build and test toolchains plus
       # React and Next's client runtime, which ship in the static export; no Node
       # runs in production. The gate sits at moderate, the usual actionable bar:
-      # fix the dependency rather than raising it. Next 15 pins a postcss with
-      # known advisories; web/package.json overrides it with a fixed release
+      # fix the dependency rather than raising it. Where a package pins a release
+      # with an advisory, an override in web/package.json gives it a fixed one
       # rather than lowering this threshold. A finding fixed only in a newer Next
-      # major is a choice between that upgrade and staying on Next 15, not a
+      # major is a choice between that upgrade and staying on this one, not a
       # reason to lower the bar.
       - name: Install web dependencies
         working-directory: web

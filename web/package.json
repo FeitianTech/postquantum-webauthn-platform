@@ -6,8 +6,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "dev": "next dev --webpack",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.logic.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "geist": "^1.7.2",
-    "next": "~15.5.29",
+    "next": "~16.5.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
@@ -38,10 +38,5 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~5.9.3",
     "vitest": "^5.0.3"
-  },
-  "overrides": {
-    "next": {
-      "postcss": "^8.5.28"
-    }
   }
 }

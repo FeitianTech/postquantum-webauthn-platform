@@ -1,6 +1,6 @@
 # The UI's design and serving rules
 
-The site's UI is `web/`: Next.js 15 (Pages Router), TypeScript and Tailwind CSS v4,
+The site's UI is `web/`: Next.js 16 (Pages Router), TypeScript and Tailwind CSS v4,
 exported as static files that Flask serves at `/`. These are the rules it keeps.
 `AGENTS.md` maps the code; `web/e2e/smoke.spec.ts` checks the focus and fill rules on
 the page in a real browser.
@@ -136,6 +136,10 @@ the page in a real browser.
   nothing written to `window`, and no `Suspense` on the server-rendered path (React
   would put an inline script in the export). `web/scripts/check-export-csp.mjs` scans
   the export for anything that would still slip through.
+- The export is built with webpack (`next build --webpack`, and `next dev --webpack`
+  beside it). Turbopack, Next 16's default, starts each page with an inline script,
+  which the policy refuses, and names no chunk, so the size budget
+  (`web/scripts/check-size-budget.mjs`) could not hold a section's chunk by its name.
 - Overlays stack (each layer's z-index is its depth; only the top one handles Escape
   and Tab; the ones under it are inert; focus returns layer by layer). A question
   before something that cannot be undone is `ConfirmDialog`, never the browser's
@@ -150,7 +154,9 @@ the page in a real browser.
   fetched once the first view is interactive (the section the URL names, and the
   findings list when a result has findings, at once). Flask's `web_export` blueprint
   serves it at `/`: HTML `no-cache`; `/_next/static/` immutable for a year, gzipped from
-  the build's `.gz` copies; the export's 404 page for an unknown path.
+  the build's `.gz` copies; the export's 404 page for an unknown path. Next 16 writes its
+  scripts for Chrome, Edge and Firefox from 111 and Safari from 16.4: a browser too old to
+  read them shows the page's markup, and nothing in it works.
 - **Flask** answers everything with a static segment first: `/health`, `/api/…`
   (errors in JSON: `server/app/routes/errors.py`) and `/assets/mds/…` (the MDS
   explorer's files: docs/MDS_SNAPSHOT.md). The export's files and `/assets/` never set

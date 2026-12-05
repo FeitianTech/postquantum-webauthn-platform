@@ -58,3 +58,11 @@ describe('the dev server\'s Content Security Policy', () => {
     expect(build).not.toHaveProperty('headers');
   });
 });
+
+describe('what Next.js does for a coding agent', () => {
+  it('writes no AGENTS.md and stops no build to recommend a release', () => {
+    for (const phase of [PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD]) {
+      expect(nextConfig(phase)).toMatchObject({ agentRules: false, experimental: { agentUpgrade: false } });
+    }
+  });
+});
