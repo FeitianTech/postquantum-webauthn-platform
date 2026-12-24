@@ -209,6 +209,7 @@ the export in `web/out` (after `npm run build`) at `http://localhost:8000/`, whe
 `instance/session-secret.key`, and the stores fill `instance/` as you use them; the explorer's
 entries need a snapshot ("The FIDO MDS snapshot", below). `ENABLE_GITHUB_LOGGING=0` keeps a
 `GITHUB_TOKEN` in your shell from copying your registrations and uploads to the credential log.
+The Python commands here and in `docs/` run through `uv run`, or in the activated `.venv`.
 
 - `app.py`: the WSGI entry point, `server.app.app:app = create_app()`, in a checkout and in the
   image alike. No `server.X` import fallbacks.
@@ -302,8 +303,8 @@ updates the saved credentials, which both tabs show.
 
 ## Testing
 
-- `pytest -q` (`tests/`); `cd web && npm test` (both vitest projects); `npm run e2e`.
-  Targeted: `pytest -q tests/app/<file>.py`, `npx vitest run --project logic <path>`.
+- `uv run pytest -q` (`tests/`); `cd web && npm test` (both vitest projects); `npm run e2e`.
+  Targeted: `uv run pytest -q tests/app/<file>.py`, `npx vitest run --project logic <path>`.
 - A test of one module goes in that module's file (`test_<module>.py`, in its area's folder
   under `tests/app/`); a test of one behaviour across modules goes in a file named for that
   behaviour (`security/test_registration_race.py`, `storage/test_storage_read_errors.py`).
@@ -320,8 +321,8 @@ updates the saved credentials, which both tabs show.
   with the updater's own code (`MDS_FIXTURE_WRITE=1` rewrites it).
 - `tests/app/characterization/` records what the ceremony routes, the decoder and the
   attestation serialisers answer, byte for byte, in a pinned environment, against `golden/`.
-  `CHARACTERIZATION_WRITE=1 pytest tests/app/characterization` rewrites them after an intended
-  change; review the diff (`encoding_diff.py` tells byte-spelling-only diffs).
+  `CHARACTERIZATION_WRITE=1 uv run pytest tests/app/characterization` rewrites them after an
+  intended change; review the diff (`encoding_diff.py` tells byte-spelling-only diffs).
 - `tests/checkout_guard.py` fails the run when a test changed anything under `server/runtime/`,
   `instance/` (which holds the MDS snapshot too) or `.hypothesis/`. Give a test its own stores
   in `tmp_path`.
@@ -410,9 +411,9 @@ deliberate change (the characterization goldens show what it changes).
 Generated files in `instance/mds-snapshot/` (`FIDO_SERVER_MDS_SNAPSHOT_DIR` puts them
 elsewhere), provided at run time; docs/MDS_SNAPSHOT.md has the whole picture.
 
-- Locally, run `python tools/update_mds_snapshot.py` once. Without a snapshot the list answers
-  404 and the explorer shows only the session's uploads, if any: the documented fallback, not a
-  bug.
+- Locally, run `uv run python tools/update_mds_snapshot.py` once. Without a snapshot the list
+  answers 404 and the explorer shows only the session's uploads, if any: the documented
+  fallback, not a bug.
 - Never commit those files, and never write a test that reads the real snapshot directory.
 
 ## Gotchas

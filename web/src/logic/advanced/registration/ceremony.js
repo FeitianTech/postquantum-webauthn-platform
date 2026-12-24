@@ -181,9 +181,9 @@ function findingsNote(answer) {
 
 /**
  * A registration's success message, and its tone: a warning, pointing to the
- * result panel's list, when its attestation has findings (an error means the
- * server could not verify it), and when this browser could not keep the
- * credential.
+ * result panel's list, when its attestation has findings (an error is a check
+ * that did not hold or could not be made), and when this browser could not keep
+ * the credential.
  * @param {RegistrationAnswer} answer
  * @param {{ kept?: boolean }} [keeping]
  * @returns {{ text: string, tone: 'success' | 'warning' }}

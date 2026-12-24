@@ -112,7 +112,7 @@ fido2's dataclasses only when a lookup finds it, never the whole payload.
 The routes that read the snapshot (`/api/mds/metadata/info`,
 `explorer/custom`, `resolve`, the upload and the delete, the explorer's files
 under `/assets/mds/`, and both registrations' complete, which look the new
-credential's AAGUID up and record what they found for good) call
+authenticator up and record what they found for good) call
 `ensure_snapshot_available()` first (`waits_for_the_snapshot` in `server/app/mds/provisioning.py`):
 on a cold instance they wait for the warm-up's try under way instead of answering
 meanwhile as if there were no snapshot, provision the snapshot themselves when it found
@@ -193,7 +193,7 @@ Run the updater once. It fetches and verifies the BLOB and writes all seven
 files into the snapshot directory (`instance/mds-snapshot/`, which git and Docker ignore):
 
 ```bash
-python tools/update_mds_snapshot.py
+uv run python tools/update_mds_snapshot.py
 ```
 
 After that the application uses tier 1 and needs no network at all. To check
@@ -201,7 +201,7 @@ that upstream is reachable and the BLOB still verifies (its signing chain unrevo
 too), and is no older than the local snapshot, without writing anything:
 
 ```bash
-python tools/update_mds_snapshot.py --verify-only
+uv run python tools/update_mds_snapshot.py --verify-only
 ```
 
 `--help` lists the flags. A flag it does not take, or `--verify-only` beside `--publish`,
@@ -242,7 +242,7 @@ With credentials for the bucket configured (`FIDO_SERVER_GCS_ENABLED=1`,
 `FIDO_SERVER_GCS_BUCKET`, and application-default credentials):
 
 ```bash
-FIDO_SERVER_GCS_ENABLED=1 FIDO_SERVER_GCS_BUCKET=pqcwebauthn python tools/update_mds_snapshot.py --publish
+FIDO_SERVER_GCS_ENABLED=1 FIDO_SERVER_GCS_BUCKET=pqcwebauthn uv run python tools/update_mds_snapshot.py --publish
 ```
 
 It downloads and verifies the BLOB, writes the local snapshot, and publishes that
