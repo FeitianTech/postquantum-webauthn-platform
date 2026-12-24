@@ -200,6 +200,8 @@ def _attestation_error_response(attestation_checks: Mapping[str, Any]) -> Any:
     attestation_errors = attestation_checks.get("errors")
     if isinstance(attestation_errors, list) and attestation_errors:
         session.pop("register_rp_id", None)
+        codes = ", ".join(error_codes.error_code(str(error)) for error in attestation_errors)
+        logger.warning("%s %s refused: %s", request.method, request.path, codes)
         return (
             jsonify(
                 {

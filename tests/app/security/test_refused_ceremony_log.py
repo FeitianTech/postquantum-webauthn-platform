@@ -1,6 +1,6 @@
 """A refused ceremony leaves one WARNING line, on all four completes: the route and the
-refusal's cause (fido2's finding, else the exception's type and where it was raised),
-never text the request carried."""
+refusal's cause (fido2's finding, else the exception's type and where it was raised; the
+codes of the integrity errors that refuse a Simple registration), never text the request carried."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from .ceremony_helpers import (
     advanced_public_key_options,
     assertion_payload,
     begin_simple_registration,
+    complete_simple_registration,
     registration_payload,
     simple_complete_body,
     unb64u,
@@ -129,4 +130,22 @@ def test_a_refusal_is_logged_once_by_its_type_and_place_without_the_text_it_carr
     assert response.get_json()["error"].endswith("could not be completed.")
     [line] = _warning_lines(caplog)
     assert re.fullmatch(rf"POST {re.escape(path)} refused: ValueError at {re.escape(__name__)}:\d+", line)
+    assert MARKER not in caplog.text
+
+
+def test_a_simple_registration_refused_on_integrity_errors_is_logged_once_with_their_codes_alone(own_stores, caplog):
+    """An unknown attestation format is named in its finding's reason, in the client's own words."""
+
+    with caplog.at_level(logging.DEBUG):
+        response = complete_simple_registration(
+            entry_app().test_client(), Authenticator(), attestation=MARKER, cross_origin=True
+        )
+
+    assert response.status_code == 400
+    crossed, unsupported = response.get_json()["attestationErrors"]
+    assert crossed == "cross_origin_not_allowed"
+    assert unsupported.startswith("unsupported_attestation: ") and MARKER in unsupported
+    assert _warning_lines(caplog) == [
+        "POST /api/register/complete refused: cross_origin_not_allowed, unsupported_attestation"
+    ]
     assert MARKER not in caplog.text
