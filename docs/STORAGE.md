@@ -238,7 +238,8 @@ the visitor's error.
   becomes two files. The fixed path is the guarantee, not the lease. A metadata file whose
   content is anywhere in `metadata/` is not copied again, and is removed the same way: the
   folder is read through the git trees API (the root's listing names its tree), which lists all
-  of it, where the contents API stops at 1,000 entries. A name holding other content is kept,
+  of it, where the contents API stops at 1,000 entries. A name over 500 characters is cut to its
+  last 500, since it becomes part of the request's URL. A name holding other content is kept,
   and the new file goes beside it as `<name>-<first 12 of its blob SHA><extension>`.
 - **Failures.** GitHub, the network or the token unable to take a file (401, 403, 404, 408,
   409, 429, a 5xx, a timeout, an answer that is not what the mirror reads) leaves the entry, and

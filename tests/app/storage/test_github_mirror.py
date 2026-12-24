@@ -1052,6 +1052,39 @@ def test_metadata_with_a_taken_name_is_added_beside_it_under_its_hash(monkeypatc
     assert "sha" not in body
 
 
+@pytest.mark.parametrize("character", ["y", "\U0001f511"], ids=["ascii", "four-bytes"])
+def test_metadata_with_a_name_of_any_length_never_holds_back_what_is_behind_it(monkeypatch, log_outbox, character):
+    github = fake_github.install(monkeypatch)
+
+    def _hangs_up_on_a_long_url(method, url, body=None):
+        if len(url) > 8_000:
+            raise URLError(BrokenPipeError("Broken pipe"))
+        return github.request(method, url, body)
+
+    monkeypatch.setattr(github_mirror, "_request", _hangs_up_on_a_long_url)
+    names = [f"{index}{character * 400_000}.json" for index in range(3)]
+    github_outbox.enqueue([github_mirror._metadata_entry(name, name[:1].encode()) for name in names])
+    github_outbox.enqueue([_named_log_entry(f"later-{index}") for index in range(3)])
+
+    github_outbox.flush(github_mirror.deliver)
+
+    assert _queued_paths(log_outbox) == []
+    # The three names end alike: the first file keeps the ending, and the others go beside it.
+    kept = character * 495 + ".json"
+    beside = [github_mirror._hashed_metadata_path(kept, github_mirror.git_blob_sha(content)) for content in (b"1", b"2")]
+    logs = [f"logs/unknown/later-{index}.json" for index in range(3)]
+    assert list(github.files) == [f"metadata/{kept}", *beside, *logs]
+
+
+def test_a_metadata_name_of_500_characters_is_kept_whole(monkeypatch):
+    github = fake_github.install(monkeypatch)
+    name = "a" + "y" * 494 + ".json"
+
+    assert _deliver_metadata(name, b'{"entry":1}') is Delivery.DELIVERED
+
+    assert list(github.files) == [f"metadata/{name}"]
+
+
 def test_a_hashed_name_keeps_a_name_without_an_extension():
     assert github_mirror._hashed_metadata_path("statement", "0123456789abcdef") == "metadata/statement-0123456789ab"
 

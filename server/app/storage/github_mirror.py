@@ -552,7 +552,8 @@ def _deliver_metadata(entry: OutboxEntry) -> Delivery:
     """An uploaded metadata file, unless its content is in the folder already under any name;
     at its queued path, or beside a file of other content there under its hashed name."""
 
-    name = posixpath.basename(entry.path)
+    # A longer name's last 500 characters: each is at most 12 of the URL's, which stays under 8 KB.
+    name = posixpath.basename(entry.path)[-500:]
     blob_sha = git_blob_sha(entry.content)
     existing = github_metadata_blobs()
     same = next((there for there, sha in existing.items() if sha == blob_sha), None)
