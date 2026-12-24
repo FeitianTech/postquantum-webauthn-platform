@@ -3,13 +3,15 @@
 Begin picks the credentials to offer (the allow list, else every stored or every
 discoverable credential, filtered by the attachments the hints allow) and says
 why when none qualify. Complete restores the credentials the request carries
-and checks a discoverable-only ceremony was answered by a discoverable credential.
+and checks the one that answered: listed when the request has an allow list,
+discoverable when it has none.
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from fido2.webauthn import PublicKeyCredentialDescriptor, PublicKeyCredentialType
 from flask import jsonify
 
 from ...encoding import encode_base64url
@@ -57,74 +59,71 @@ def _pick_records(records: Iterable[Mapping[str, Any]], allowed_attachment_value
     return picked
 
 
-def _pick_allowed(
-    allow_credentials: list[Any], lookup: Mapping[bytes, Any], allowed_attachment_values: list[str]
-) -> list[Any]:
-    """The stored credentials the allow list names, once each, in its order.
+def listed_ids(public_key: Mapping[str, Any]) -> dict[bytes, None] | None:
+    """The credential IDs the request's allow list names, once each, in its order; ``None`` without a list, or with an empty one.
 
-    An ID that does not read as bytes names no saved credential, and is passed over like one that names none.
+    An entry that does not read is passed over.
     """
 
-    picked: list[Any] = []
-    seen_ids: set[bytes] = set()
+    allow_credentials = public_key.get("allowCredentials")
+    if not isinstance(allow_credentials, list) or not allow_credentials:
+        return None
+    listed: dict[bytes, None] = {}
     for allow_cred in allow_credentials:
         if not isinstance(allow_cred, dict) or allow_cred.get("type") != "public-key":
             continue
-
         try:
             cred_id_bytes = client_binary.read_request_bytes(allow_cred.get("id", ""))
         except (ValueError, TypeError):
             continue
+        if cred_id_bytes:
+            listed[cred_id_bytes] = None
+    return listed
 
-        if cred_id_bytes in seen_ids:
-            continue
 
+def _pick_allowed(
+    listed: Iterable[bytes], lookup: Mapping[bytes, Any], allowed_attachment_values: list[str]
+) -> list[Any]:
+    """The credentials the request lists, saved or not, less the saved ones of an attachment the hints do not allow."""
+
+    picked: list[Any] = []
+    for cred_id_bytes in listed:
         record = lookup.get(cred_id_bytes)
         if record is None:
-            continue
-
-        attachment_value = record.get("attachment")
-        if allowed_attachment_values and attachment_value not in allowed_attachment_values:
-            continue
-
-        picked.append(record["data"])
-        seen_ids.add(cred_id_bytes)
+            picked.append(PublicKeyCredentialDescriptor(type=PublicKeyCredentialType.PUBLIC_KEY, id=cred_id_bytes))
+        elif not allowed_attachment_values or record.get("attachment") in allowed_attachment_values:
+            picked.append(record["data"])
     return picked
 
 
 def select_begin_credentials(
     stored_records: list[dict[str, Any]], public_key: Mapping[str, Any], allowed_attachment_values: list[str]
-) -> tuple[list[Any], list[dict[str, Any]], bool]:
-    """The credentials to offer, the discoverable records, and whether only those may answer."""
+) -> tuple[list[Any], list[dict[str, Any]], dict[bytes, None] | None]:
+    """The credentials to offer, the discoverable records, and ``listed_ids``: without a list, only a discoverable one may answer."""
 
-    raw_allow_credentials = public_key.get("allowCredentials")
-    allow_credentials: list[Any] = list(raw_allow_credentials) if isinstance(raw_allow_credentials, list) else []
-    resident_key_only = not allow_credentials
+    listed = listed_ids(public_key)
     resident_records: list[dict[str, Any]] = []
 
-    if allow_credentials:
-        credentials_for_begin = _pick_allowed(
-            allow_credentials, credential_lookup(stored_records), allowed_attachment_values
-        )
-        if not credentials_for_begin:
-            credentials_for_begin = _pick_records(stored_records, allowed_attachment_values)
+    if listed is not None:
+        credentials_for_begin = _pick_allowed(listed, credential_lookup(stored_records), allowed_attachment_values)
     else:
         resident_records = [record for record in stored_records if record.get("resident") is True]
-        candidate_records = resident_records if resident_key_only and resident_records else stored_records
+        candidate_records = resident_records or stored_records
         credentials_for_begin = _pick_records(candidate_records, allowed_attachment_values)
-    return credentials_for_begin, resident_records, resident_key_only
+    return credentials_for_begin, resident_records, listed
 
 
 def begin_selection_error(
     credentials_for_begin: list[Any],
     resident_records: list[Any],
-    resident_key_only: bool,
+    listed: Mapping[bytes, None] | None,
     allowed_attachment_values: list[str],
 ) -> Any:
     """The 404 when no credential qualifies to be offered, else ``None``."""
 
-    if not credentials_for_begin and not resident_key_only:
-        if allowed_attachment_values:
+    if not credentials_for_begin and listed is not None:
+        # Every listed ID is offered but a saved one the hints rule out.
+        if listed:
             return jsonify(
                 {
                     "error": (
@@ -134,10 +133,15 @@ def begin_selection_error(
                 }
             ), 404
         return jsonify(
-            {"error": "No matching credentials found. Please register first."},
+            {
+                "error": (
+                    "None of the entries in allowCredentials can be offered. Each needs the type \"public-key\" "
+                    "and an ID written as hex text or a $hex, $base64 or $base64url value."
+                )
+            }
         ), 404
 
-    if resident_key_only and resident_records and not credentials_for_begin:
+    if listed is None and resident_records and not credentials_for_begin:
         if allowed_attachment_values:
             return jsonify(
                 {
@@ -207,3 +211,35 @@ def non_discoverable_error(
             encode_base64url(credential_id_bytes)
         )
     return response_payload
+
+
+def answering_credentials(stored_records: Iterable[Mapping[str, Any]], listed: Mapping[bytes, None] | None) -> list[Any]:
+    """The saved credentials fido2 may verify the answer with: those the request lists, or every one when it has no list.
+
+    fido2 reads the answer's ID more leniently than the app, so ``unlisted_error`` can miss one that fido2 would find.
+    """
+
+    return [
+        record["data"]
+        for record in stored_records
+        if record.get("data") is not None and (listed is None or record["id"] in listed)
+    ]
+
+
+def unlisted_error(
+    listed: Mapping[bytes, None] | None, selected_record: Mapping[str, Any] | None, credential_id_bytes: bytes | None
+) -> dict[str, Any] | None:
+    """The failure when a saved credential the request's allow list does not name answered it.
+
+    One nobody saved is left to fido2, which says it is unknown.
+    """
+
+    if listed is None or selected_record is None or credential_id_bytes in listed:
+        return None
+    return {
+        "error": (
+            "The credential used is not one the request's allowCredentials lists. "
+            "Please use a listed credential, or add this one to the list."
+        ),
+        "failedCredentialId": encode_base64url(credential_id_bytes),
+    }

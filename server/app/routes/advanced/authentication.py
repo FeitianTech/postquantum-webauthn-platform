@@ -76,11 +76,11 @@ def advanced_authenticate_begin():
             {"error": "No credentials detected. Please register a credential first."},
         ), 404
 
-    credentials_for_begin, resident_records, resident_key_only = assertion_credentials.select_begin_credentials(
+    credentials_for_begin, resident_records, listed = assertion_credentials.select_begin_credentials(
         stored_records, public_key, allowed_attachment_values
     )
     selection_error = assertion_credentials.begin_selection_error(
-        credentials_for_begin, resident_records, resident_key_only, allowed_attachment_values
+        credentials_for_begin, resident_records, listed, allowed_attachment_values
     )
     if selection_error is not None:
         return selection_error
@@ -108,10 +108,12 @@ def advanced_authenticate_begin():
     session["advanced_auth_rp"] = {"id": rp_id}
 
     # The extensions may hold bytes (prf's eval inputs).
-    return jsonify(json_values.make_json_safe(_begin_payload(options, resident_key_only, request_hints(public_key))))
+    return jsonify(json_values.make_json_safe(_begin_payload(options, listed is None, request_hints(public_key))))
 
 
 def _offer_credential_algorithms(temp_server: Any, credentials: Iterable[Any]) -> None:
+    """Offer the credentials' own algorithms; a listed ID nobody saved has no key, so it adds none."""
+
     derived_algorithms = algorithms._derive_algorithms_from_credentials(credentials)
     if derived_algorithms:
         temp_server.allowed_algorithms = derived_algorithms
@@ -170,8 +172,7 @@ def advanced_authenticate_complete():
     if not isinstance(public_key, Mapping):
         return _fail({"error": "Invalid request: Missing publicKey in JSON editor content"})
 
-    raw_allow_credentials = public_key.get("allowCredentials")
-    resident_key_only = not (list(raw_allow_credentials) if isinstance(raw_allow_credentials, list) else [])
+    listed = assertion_credentials.listed_ids(public_key)
 
     violation = _attachment_violation(public_key, response)
     if violation is not None:
@@ -182,17 +183,17 @@ def advanced_authenticate_complete():
         return _fail(*restore_failure)
 
     lookup = assertion_credentials.credential_lookup(stored_records)
-    all_credentials = [record["data"] for record in stored_records if record.get("data") is not None]
+    answering_credentials = assertion_credentials.answering_credentials(stored_records, listed)
 
     response_mapping: Mapping[str, Any] = response if isinstance(response, Mapping) else {}
     credential_id_bytes = client_binary.extract_assertion_credential_id(response_mapping)
     selected_record = lookup.get(credential_id_bytes) if credential_id_bytes else None
 
-    non_discoverable = assertion_credentials.non_discoverable_error(
-        resident_key_only, selected_record, credential_id_bytes
-    )
-    if non_discoverable is not None:
-        return _fail(non_discoverable)
+    refused_credential = assertion_credentials.non_discoverable_error(
+        listed is None, selected_record, credential_id_bytes
+    ) or assertion_credentials.unlisted_error(listed, selected_record, credential_id_bytes)
+    if refused_credential is not None:
+        return _fail(refused_credential)
 
     rp_id, refusal = _ceremony_rp_id(state, trace)
     if refusal is not None:
@@ -204,7 +205,7 @@ def advanced_authenticate_complete():
         state=state,
         public_key=public_key,
         response=response,
-        all_credentials=all_credentials,
+        credentials=answering_credentials,
         lookup=lookup,
         credential_id_bytes=credential_id_bytes,
         selected_record=selected_record,

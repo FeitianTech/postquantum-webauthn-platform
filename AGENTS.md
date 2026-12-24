@@ -245,7 +245,10 @@ entries need a snapshot ("The FIDO MDS snapshot", below). `ENABLE_GITHUB_LOGGING
   accepted the response. The Simple tab refuses a registration or a sign-in only on an integrity
   error (`INTEGRITY_ERRORS`), every other finding its warning; the Advanced tab completes and
   reports them all (`attestationErrors`, `assertionErrors`); a warning is the answer's `warnings`
-  in both. An Advanced complete is for the RP ID its begin kept beside its state.
+  in both. An Advanced complete is for the RP ID its begin kept beside its state. What an
+  Advanced sign-in's `allowCredentials` lists, saved or not, less the saved ones its hints rule
+  out, is what it offers and accepts, and a list with nothing left to offer is a 404, never sent
+  empty: a browser takes an empty list for any discoverable credential.
 - `routes/json_body.py`: every route's JSON body, an object or read as an empty one (malformed
   JSON too). Only RFC 8259's JSON: `NaN`, `Infinity`, `-Infinity` and a number no double holds
   are refused, and so is a body nested more than 64 deep or holding more than 100,000 values

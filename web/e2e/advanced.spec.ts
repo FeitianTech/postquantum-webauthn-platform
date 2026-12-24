@@ -349,6 +349,35 @@ test.describe('/#advanced authentication', () => {
     await expect(page.getByText('Advanced authentication successful!')).toBeVisible();
   });
 
+  test('asks the browser for a fake credential ID beside the saved one, and for a fake alone, which nothing answers', async ({ page }) => {
+    // The IDs each navigator.credentials.get() asks for, in hex.
+    await page.addInitScript(() => {
+      const asked: string[][] = [];
+      Object.assign(window, { asked });
+      const get = CredentialsContainer.prototype.get;
+      CredentialsContainer.prototype.get = function (options) {
+        const hex = (id: BufferSource) => Array.from(new Uint8Array(id as ArrayBuffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        asked.push((options?.publicKey?.allowCredentials ?? []).map(({ id }) => hex(id)));
+        return get.call(this, options);
+      };
+    });
+    const asked = () => page.evaluate(() => (window as unknown as { asked: string[][] }).asked.at(-1));
+    await addVirtualAuthenticator(page);
+    const { credentialIdHex } = await registerPasskey(page);
+    await toAuthentication(page);
+    await authentication(page).getByRole('button', { name: 'Generate fake credential ID' }).click();
+    const fake = JSON.parse(await authEditor(page).inputValue()).publicKey.allowCredentials[1].id.$hex;
+
+    await section(page).getByRole('button', { name: 'Assert Credential' }).click();
+    await expect(page.getByText('Advanced authentication successful!')).toBeVisible();
+    expect(await asked()).toEqual([credentialIdHex, fake]);
+
+    await authentication(page).getByLabel('Allow Credentials', { exact: true }).selectOption('empty');
+    await section(page).getByRole('button', { name: 'Assert Credential' }).click();
+    await expect(section(page).locator('[data-role="failure"]')).toHaveText(/^Advanced authentication failed: /);
+    expect(await asked()).toEqual([fake]);
+  });
+
   test('says in place why the server refused an authentication, with the result, and tints the credential', async ({ page, watch }) => {
     // The refused complete's own status.
     watch.allow(/status of 400/);

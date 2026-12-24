@@ -97,7 +97,7 @@
     ],
     [
      "Content-Length",
-     "309"
+     "199"
     ],
     [
      "X-Content-Type-Options",
@@ -157,16 +157,12 @@
      }
     }
    ],
-   "bodySha256": "7072c401b28aac898a77fe3e0973ffe52810698ea1ce222a0ea2721900e41256",
+   "bodySha256": "a291f024c83ccb16aa804e85ed213597a066c3178e3b1e1b8dccd53b4b843cec",
    "body": {
     "publicKey": {
      "allowCredentials": [
       {
-       "id": "os7OuLLe2G7ogoPUxUpAFWIf_AfAhgbksPp-Z6BOxqA",
-       "type": "public-key"
-      },
-      {
-       "id": "aB4h8fzyIgpvwkWC18J3jHzBXAE_sWd94423ASH4bxY",
+       "id": "C62-7w",
        "type": "public-key"
       }
      ],

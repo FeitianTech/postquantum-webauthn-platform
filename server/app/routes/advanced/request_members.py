@@ -1,6 +1,6 @@
 """The members of an Advanced request's ``publicKey`` that must be of one JSON type.
 
-Each check names the first member that is not the type it must be, or a registration
+Each check names the first member that is not the type it must be, or a
 list longer than anything real sends, in a sentence the page shows, before anything reads it.
 """
 from __future__ import annotations
@@ -25,6 +25,10 @@ TOO_MANY_EXCLUDED = (
     f"excludeCredentials lists more than {client_credentials.MAX_SENT_CREDENTIALS:,} credentials, "
     "more than a browser keeps. Exclude fewer and try again."
 )
+TOO_MANY_ALLOWED = (
+    f"allowCredentials lists more than {client_credentials.MAX_SENT_CREDENTIALS:,} credentials, "
+    "more than a browser keeps. List fewer and try again."
+)
 
 
 def registration_refusal(public_key: Any) -> str | None:
@@ -41,13 +45,16 @@ def registration_refusal(public_key: Any) -> str | None:
 
 
 def authentication_refusal(public_key: Any) -> str | None:
-    """Why ``public_key``, or a member authentication's begin reads, is not the JSON type it must be; else None."""
+    """Why ``public_key``, or a member authentication's begin reads, is not the JSON type it must be,
+    or allowCredentials is longer than it reads; else None."""
 
     if not isinstance(public_key, Mapping):
         return "publicKey must be an object."
     refusal = _shape_refusal(public_key, _AUTHENTICATION_OBJECTS, _AUTHENTICATION_LISTS)
     if refusal is None and "rpId" in public_key and not _is_text(public_key["rpId"]):
         return "rpId must be a non-empty string."
+    if refusal is None and client_credentials.too_many(public_key.get("allowCredentials")):
+        return TOO_MANY_ALLOWED
     return refusal
 
 

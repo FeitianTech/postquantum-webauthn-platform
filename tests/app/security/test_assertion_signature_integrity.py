@@ -70,7 +70,7 @@ def test_wrong_signature_with_custom_declared_algorithm_is_not_ok():
                 "allowCredentials": [
                     {
                         "type": "public-key",
-                        "id": b64u(authenticator.credential_id),
+                        "id": {"$base64url": b64u(authenticator.credential_id)},
                         "alg": CUSTOM_ALGORITHM,
                     }
                 ],

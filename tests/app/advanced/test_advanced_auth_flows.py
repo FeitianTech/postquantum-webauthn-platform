@@ -31,7 +31,7 @@ def test_advanced_authenticate_complete_missing_state_returns_400(monkeypatch):
             json={
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__storedCredentials": [{}],
                 "__assertion_response": {"rawId": encoded_id, "response": {}},

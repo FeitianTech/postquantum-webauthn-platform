@@ -347,7 +347,7 @@ def test_advanced_authenticate_complete_without_session_state_returns_400(monkey
                 "__storedCredentials": [{}],
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__assertion_response": {
                     "rawId": encoded_id,
@@ -465,7 +465,7 @@ def test_advanced_authenticate_complete_forwards_hash_algorithm_override(monkeyp
                 "__hash_algorithm": "SHA-512",
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__storedCredentials": [{}],
                 "__assertion_response": {"rawId": encoded_id, "response": {}},
@@ -515,7 +515,7 @@ def test_advanced_authenticate_complete_defaults_hash_algorithm_when_override_in
                 "__hash_algorithm": {"invalid": True},
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__storedCredentials": [{}],
                 "__assertion_response": {"rawId": encoded_id, "response": {}},
@@ -600,7 +600,7 @@ def test_advanced_authenticate_begin_uses_allow_credentials_subset_and_dedupes(m
         response = client.post("/api/advanced/authenticate/begin", json=request_payload)
 
         assert response.status_code == 200
-        assert captured["credentials"] == [marker_one, marker_two]
+        assert captured["credentials"] == [marker_one, marker_two, {"type": "public-key", "id": b64u(b"missing")}]
 
         payload = response.get_json()
         assert "__session_state" not in payload
@@ -613,36 +613,32 @@ def test_advanced_authenticate_begin_uses_allow_credentials_subset_and_dedupes(m
             assert session_state["advanced_auth_rp"]["id"] == "example.com"
 
 
-def test_advanced_authenticate_begin_falls_back_to_all_records_when_allow_credentials_do_not_match(monkeypatch):
-    marker_one = object()
-    marker_two = object()
-
+def test_advanced_authenticate_begin_reads_the_algorithms_from_the_listed_credentials_that_are_saved(monkeypatch):
     monkeypatch.setattr(
         advanced_parsing,
         "_parse_client_supplied_credentials",
         lambda _raw: [
-            _credential_record(b"fallback-one", data=marker_one, attachment="platform"),
-            _credential_record(b"fallback-two", data=marker_two, attachment="cross-platform"),
+            _credential_record(b"es256", data=SimpleNamespace(public_key={3: -7})),
+            _credential_record(b"eddsa", data=SimpleNamespace(public_key={3: -8})),
         ]
     )
-
     captured = {}
     _install_fake_auth_begin_server(monkeypatch, captured)
 
-    with entry_app().test_client() as client:
-        response = client.post(
+    def algorithms_offered_for(*credential_ids):
+        listed = [{"type": "public-key", "id": credential_id.hex()} for credential_id in credential_ids]
+        response = entry_app().test_client().post(
             "/api/advanced/authenticate/begin",
             json={
-                "publicKey": {
-                    "challenge": "0102030405060708090a0b0c0d0e0f10",
-                    "allowCredentials": [{"type": "public-key", "id": b"unknown".hex()}],
-                },
+                "publicKey": {"challenge": "0102030405060708090a0b0c0d0e0f10", "allowCredentials": listed},
                 "__storedCredentials": [{"record": 1}],
             },
         )
+        assert response.status_code == 200
+        return [param.alg for param in captured["allowed_algorithms"]]
 
-    assert response.status_code == 200
-    assert captured["credentials"] == [marker_one, marker_two]
+    assert algorithms_offered_for(b"unknown", b"eddsa") == [-8]
+    assert algorithms_offered_for(b"unknown") == []
 
 
 def test_advanced_authenticate_begin_resident_mode_prefers_resident_records_and_hides_allow_credentials(monkeypatch):
@@ -838,7 +834,7 @@ def test_advanced_authenticate_complete_accepts_storedcredentials_without_dunder
             json={
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_credential_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_credential_id}}],
                 },
                 "storedCredentials": [_stored_credential_entry(credential_id)],
                 "__assertion_response": {"rawId": encoded_credential_id, "response": {}},
@@ -873,7 +869,7 @@ def test_advanced_authenticate_complete_accepts_credentials_fallback_field(monke
             json={
                 "publicKey": {
                     "challenge": "AQID",
-                    "allowCredentials": [{"type": "public-key", "id": encoded_credential_id}],
+                    "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_credential_id}}],
                 },
                 "credentials": [_stored_credential_entry(credential_id)],
                 "__assertion_response": {"rawId": encoded_credential_id, "response": {}},

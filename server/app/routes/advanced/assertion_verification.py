@@ -200,7 +200,7 @@ def verify_assertion(
     state: Any,
     public_key: Mapping[str, Any],
     response: Any,
-    all_credentials: list[Any],
+    credentials: list[Any],
     lookup: Mapping[bytes, Any],
     credential_id_bytes: bytes | None,
     selected_record: Any,
@@ -211,7 +211,7 @@ def verify_assertion(
 
     auth_server = relying_party.create_fido_server(rp_id=relying_party.determine_rp_id(rp_id))
 
-    derived_algorithms = algorithms._derive_algorithms_from_credentials(all_credentials)
+    derived_algorithms = algorithms._derive_algorithms_from_credentials(credentials)
     if derived_algorithms:
         auth_server.allowed_algorithms = derived_algorithms
 
@@ -222,7 +222,7 @@ def verify_assertion(
     try:
         auth_result = auth_server.authenticate_complete(
             state,
-            all_credentials,
+            credentials,
             assertion_hash.response_hashed_with(response, hash_algorithm),
         )
     except Exception as exc:

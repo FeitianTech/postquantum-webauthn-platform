@@ -61,6 +61,20 @@ def test_an_authentication_member_of_the_wrong_type_is_refused(changes, error):
     assert response.get_json() == {"error": error}
 
 
+def test_an_allow_list_past_its_cap_is_refused():
+    client = entry_app().test_client()
+    saved = [Authenticator().stored_credential_entry()]
+    listed = [{"type": "public-key", "id": f"{number:08x}"} for number in range(client_credentials.MAX_SENT_CREDENTIALS + 1)]
+
+    refused = begin(client, saved, allowCredentials=listed)
+    accepted = begin(client, saved, allowCredentials=listed[:-1])
+
+    assert refused.status_code == 400
+    assert refused.get_json() == {"error": request_members.TOO_MANY_ALLOWED}
+    assert accepted.status_code == 200, accepted.get_json()
+    assert len(accepted.get_json()["publicKey"]["allowCredentials"]) == client_credentials.MAX_SENT_CREDENTIALS
+
+
 # Where a registration begin builds one fido2 object for each entry of a list.
 _BUILT_THROUGH = {
     "excludeCredentials": (registration_options, "PublicKeyCredentialDescriptor"),
