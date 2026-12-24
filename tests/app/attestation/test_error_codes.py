@@ -33,6 +33,7 @@ def test_a_statement_fido2_refuses_is_named_for_why(exc, finding):
     ("exc", "finding"),
     [
         (InvalidSignature(), "certificate_chain_invalid"),
+        (InvalidSignature("CN=Leaf is not a CA"), "certificate_chain_invalid: CN=Leaf is not a CA"),
         (ValueError("error parsing asn1 value"), "certificate_chain_unreadable: error parsing asn1 value"),
     ],
 )

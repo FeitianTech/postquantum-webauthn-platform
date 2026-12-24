@@ -24,16 +24,45 @@ from tests.app.metadata import mds_fixture
 from tests.app.security import ceremony_helpers
 
 EXPIRED = datetime(2021, 1, 1, tzinfo=timezone.utc)
+NOT_YET = datetime(2090, 1, 1, tzinfo=timezone.utc)
 
 
-def _certificate(name: str, key: str, issuer: str, issuer_key: str, **dates) -> bytes:
-    """A certificate for ``name``, issued by ``issuer``; the keys are named too, so two can share a name."""
+def _ca(path_length: int | None = None) -> tuple[x509.BasicConstraints, bool]:
+    return x509.BasicConstraints(ca=True, path_length=path_length), True
+
+
+NOT_A_CA = (x509.BasicConstraints(ca=False, path_length=None), True)
+SIGNS_NO_CERTIFICATES = (
+    x509.KeyUsage(
+        digital_signature=True,
+        content_commitment=False,
+        key_encipherment=False,
+        data_encipherment=False,
+        key_agreement=False,
+        key_cert_sign=False,
+        crl_sign=False,
+        encipher_only=False,
+        decipher_only=False,
+    ),
+    True,
+)
+UNKNOWN = x509.UnrecognizedExtension(x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), b"\x05\x00")
+
+
+def _certificate(name: str, key: str, issuer: str, issuer_key: str, *, extensions=None, **dates) -> bytes:
+    """A certificate for ``name``, issued by ``issuer``; the keys are named too, so two can share a name.
+
+    Every one but the leaf is a CA, unless ``extensions`` says otherwise.
+    """
+
+    if extensions is None:
+        extensions = [NOT_A_CA if name == "Leaf" else _ca()]
 
     return material.certificate(
         material.ec_key(key).public_key(),
         common_name=name,
         serial=0xA0,
-        extensions=[(x509.BasicConstraints(ca=name != "Leaf", path_length=None), True)],
+        extensions=extensions,
         signing_key=material.ec_key(issuer_key),
         issuer=material._name(issuer),
         algorithm=hashes.SHA256(),
@@ -142,3 +171,100 @@ def test_a_certificate_out_of_date_below_the_anchor_is_refused(check):
         root_valid, errors = check(x5c, anchors=[ROOT])
         assert root_valid is False
         assert [error.split(":")[0] for error in errors] == ["certificate_out_of_validity"]
+
+
+def test_a_leaf_not_yet_valid_is_refused(check):
+    root_valid, errors = check([_leaf("Root", "root-one", not_before=NOT_YET)], anchors=[ROOT])
+
+    assert root_valid is False
+    assert [error.split(":")[0] for error in errors] == ["certificate_out_of_validity"]
+
+
+def _refusal(name: str, reason: str) -> tuple[bool, list[str]]:
+    subject = f"CN={name},OU=Authenticator Attestation,O=Characterization Test,C=SE"
+    return False, [f"certificate_chain_invalid: {subject} {reason}"]
+
+
+@pytest.mark.parametrize(
+    ("extensions", "reason"),
+    [
+        ([NOT_A_CA], "is not a CA (Basic Constraints)"),
+        ([], "is not a CA (Basic Constraints)"),
+        ([_ca(), SIGNS_NO_CERTIFICATES], "may not sign certificates (Key Usage)"),
+        ([_ca(), (UNKNOWN, True)], "has a critical extension this server does not know (1.3.6.1.4.1.99999.1)"),
+    ],
+    ids=["ca-false", "no-basic-constraints", "no-key-cert-sign", "unknown-critical-extension"],
+)
+def test_an_intermediate_that_may_not_issue_is_refused_for_what_it_lacks(check, extensions, reason):
+    intermediate = _certificate("Intermediate", "intermediate", "Root", "root-one", extensions=extensions)
+
+    assert check([INTERMEDIATE_LEAF, intermediate], anchors=[ROOT]) == _refusal("Intermediate", reason)
+    assert check([INTERMEDIATE_LEAF, intermediate, ROOT], anchors=[ROOT]) == _refusal("Intermediate", reason)
+
+
+def test_a_path_length_counts_the_intermediates_below_but_the_self_issued(check):
+    def sent(path_length, name):
+        limited = _certificate("Intermediate", "intermediate", "Root", "root-one", extensions=[_ca(path_length), (UNKNOWN, False)])
+        return [_leaf(name, "second"), _certificate(name, "second", "Intermediate", "intermediate"), limited]
+
+    reason = "has more CAs below it than its path length allows (0)"
+    assert check(sent(0, "Second"), anchors=[ROOT]) == _refusal("Intermediate", reason)
+    assert check(sent(1, "Second"), anchors=[ROOT]) == (True, [])
+    assert check(sent(0, "Intermediate"), anchors=[ROOT]) == (True, [])
+
+
+@pytest.mark.parametrize("extensions", [[NOT_A_CA], []], ids=["ca-false", "no-basic-constraints"])
+def test_a_listed_attestation_certificate_vouches_for_no_other(check, extensions):
+    listed = _certificate("Listed", "listed", "Root", "root-one", extensions=extensions)
+    issued = _leaf("Listed", "listed")
+    # What the key's holder can also make: a CA of the listed certificate's name and key.
+    posing = _certificate("Listed", "listed", "Listed", "listed")
+
+    for x5c in ([issued], [issued, listed], [issued, posing]):
+        assert check(x5c, anchors=[listed]) == _refusal("Listed", "is not a CA (Basic Constraints)")
+
+
+@pytest.mark.parametrize(
+    "extensions",
+    [[], [NOT_A_CA], [SIGNS_NO_CERTIFICATES], [_ca(0)], [_ca(), (UNKNOWN, True)]],
+    ids=["no-basic-constraints", "ca-false", "no-key-cert-sign", "path-length", "unknown-critical-extension"],
+)
+def test_nothing_is_asked_of_a_self_issued_anchor(check, extensions):
+    # Some of the roots FIDO's metadata lists are no CAs by their own extensions.
+    root = _certificate("Root", "root-one", "Root", "root-one", extensions=extensions)
+
+    for below in ([ROOT_LEAF], [INTERMEDIATE_LEAF, INTERMEDIATE]):
+        assert check(below, anchors=[root]) == (True, [])
+        assert check([*below, root], anchors=[root]) == (True, [])
+
+
+def test_another_edition_of_a_self_issued_anchor_is_the_anchor_too(check):
+    # An authenticator may send the edition of its root that the metadata does not list: the same name and key.
+    edition = _certificate("Root", "root-one", "Root", "root-one", extensions=[])
+    impostor = _certificate("Root", "root-two", "Root", "root-one", extensions=[])
+
+    assert check([ROOT_LEAF, edition], anchors=[ROOT]) == (True, [])
+    assert check([_leaf("Root", "root-two"), impostor], anchors=[ROOT]) == _refusal("Root", "is not a CA (Basic Constraints)")
+    # The chain ends at it: what issued it is asked nothing.
+    reissued = _certificate("Root", "root-one", "Root", "root-two", extensions=[])
+    assert check([ROOT_LEAF, reissued, impostor], anchors=[ROOT]) == (True, [])
+
+
+def test_the_anchors_key_is_not_the_anchor_under_another_name_or_issuer(check):
+    # Each chain passes a certificate with the anchor's key on its way to the anchor.
+    renamed = _certificate("Second", "root-one", "Second", "second")
+    second = _certificate("Second", "second", "Root", "root-one", extensions=[NOT_A_CA])
+    assert check([_leaf("Second", "root-one"), renamed, second], anchors=[ROOT]) == _refusal(
+        "Second", "is not a CA (Basic Constraints)"
+    )
+    cross_signed = _certificate("Root", "root-one", "Intermediate", "intermediate", extensions=[NOT_A_CA])
+    assert check([ROOT_LEAF, cross_signed, INTERMEDIATE], anchors=[ROOT]) == _refusal("Root", "is not a CA (Basic Constraints)")
+
+
+def test_an_intermediate_ca_is_an_anchor_whatever_its_path_length(check):
+    anchor = _certificate("Intermediate", "intermediate", "Root", "root-one", extensions=[_ca(0)])
+    below = [_leaf("Second", "second"), _certificate("Second", "second", "Intermediate", "intermediate")]
+
+    for chain in ([INTERMEDIATE_LEAF], below):
+        assert check(chain, anchors=[anchor]) == (True, [])
+        assert check([*chain, anchor], anchors=[anchor]) == (True, [])

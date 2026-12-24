@@ -21,7 +21,7 @@ from fido2.attestation import Attestation, AttestationResult, UnsupportedType
 from fido2.mds3 import MdsAttestationVerifier, filter_attestation_key_compromised
 
 from . import error_codes
-from .chain import verify_certificate_chain
+from .chain import check_issuers, verify_certificate_chain
 
 __all__ = ["MdsEvaluation", "TrustPathEvaluation", "certificates_below", "evaluate_attestation"]
 
@@ -171,6 +171,7 @@ def evaluate_attestation(
     try:
         # All that was sent must be one chain, past a root among it too.
         verify_certificate_chain(trust_path if lookup.root in trust_path else [*trust_path, lookup.root])
+        check_issuers([*certificates_below(trust_path, lookup.root), lookup.root])
     except Exception as exc:
         errors.append(error_codes.chain_error(exc))
         chain_valid = False

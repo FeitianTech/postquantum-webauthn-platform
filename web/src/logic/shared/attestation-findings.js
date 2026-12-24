@@ -98,8 +98,8 @@ export const FINDING_SENTENCES = Object.freeze({
         zh: '证明中没有证书链（x5c），因此没有证书为其密钥担保',
     },
     certificate_chain_invalid: {
-        en: 'The attestation\'s certificate chain does not verify (a certificate is not signed by its issuer)',
-        zh: '证明的证书链验证未通过（某个证书不是由其签发者签名的）',
+        en: 'The attestation\'s certificate chain does not verify (a certificate is not signed by its issuer, or its issuer is not allowed to issue it)',
+        zh: '证明的证书链验证未通过（某个证书不是由其签发者签名的，或其签发者无权签发它）',
     },
     certificate_chain_unreadable: {
         en: 'The attestation\'s certificate chain could not be checked',

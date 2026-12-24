@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from cryptography import x509
 from cryptography.x509.oid import NameOID
 
 from .. import signature_algorithms
@@ -20,6 +21,17 @@ def format_x509_name(name: Any) -> str:
         return name.rfc4514_string()
     except Exception:
         return str(name)
+
+
+def subject_text(certificate: x509.Certificate) -> str:
+    """The subject a finding names ``certificate`` by."""
+
+    try:
+        return certificate.subject.rfc4514_string()
+    except (TypeError, ValueError):
+        # cryptography reads a name only when asked, and refuses one it cannot
+        # type (a common name that is not a string).
+        return "a subject that cannot be read"
 
 
 def _derive_certificate_algorithm_info(signature_info: Mapping[str, Any]) -> str:
