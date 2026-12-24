@@ -15,7 +15,6 @@ class _MetadataEvaluation(NamedTuple):
     trust_details: evaluation.TrustPathEvaluation | None
     entry: Any | None
     lookup_source: str | None
-    unavailable: bool
 
 
 def _evaluate_classical_attestation_root(
@@ -120,11 +119,11 @@ def _evaluate_with_metadata(
 
     if verifier is None:
         warnings.append("metadata_not_available")
-        return _MetadataEvaluation(None, None, None, True)
+        return _MetadataEvaluation(None, None, None)
     # Only a statement fido2 has already verified gets here, so its format is one
     # evaluate_attestation reads, and every other failure is in its trust path.
     outcome = evaluation.evaluate_attestation(verifier, attestation_object, client_data_hash)
-    return _MetadataEvaluation(outcome.trust_path, outcome.metadata_entry, outcome.metadata_lookup_source, False)
+    return _MetadataEvaluation(outcome.trust_path, outcome.metadata_entry, outcome.metadata_lookup_source)
 
 
 def _trusted_ca(metadata: _MetadataEvaluation, errors: list[str]) -> bool:
@@ -135,8 +134,6 @@ def _trusted_ca(metadata: _MetadataEvaluation, errors: list[str]) -> bool:
         candidate_roots.append(metadata.trust_details.ca_certificate)
     if metadata.entry is not None:
         candidate_roots.extend(trust._collect_metadata_root_certificates(metadata.entry))
-    elif not metadata.unavailable:
-        errors.append("metadata_entry_missing")
 
     trusted_roots = [
         root for root in candidate_roots if trust._is_trusted_ca_certificate(root)

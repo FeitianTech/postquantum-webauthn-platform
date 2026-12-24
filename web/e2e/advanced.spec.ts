@@ -128,7 +128,7 @@ test.describe('/#advanced', () => {
     await openPage(page);
     await register(page);
     await expect(page.locator('[data-toast-viewport] [data-tone="warning"]')).toContainText(
-      'Its attestation did not verify: see Verification findings.',
+      'See Verification findings for its errors.',
     );
     await page.getByRole('dialog').getByRole('button', { name: 'Close credential details' }).click();
 
@@ -185,7 +185,7 @@ test.describe('/#advanced', () => {
     await section(page).getByRole('button', { name: 'Create Credential' }).click();
 
     await expect(page.locator('[data-toast-viewport] [data-tone="warning"]')).toContainText(
-      'Its attestation did not verify: see Verification findings. This browser could not keep the credential.',
+      'See Verification findings for its errors. This browser could not keep the credential.',
     );
     const panel = section(page).locator('[data-ceremony-result]');
     await expect(panel.locator('[data-row="This browser"]')).toHaveText(

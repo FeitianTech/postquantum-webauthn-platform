@@ -75,7 +75,7 @@ def test_an_authenticator_without_an_aaguid_is_found_by_key_identifier():
 def test_an_authenticator_the_metadata_does_not_list_has_no_root():
     outcome = _evaluate("x5c-unlisted")
 
-    assert outcome.trust_path.errors == ["attestation_root_not_found"]
+    assert outcome.trust_path.errors == ["attestation_root_not_found", "metadata_entry_missing"]
     assert outcome.metadata_entry is None
     assert outcome.metadata_lookup_source is None
 
@@ -87,6 +87,16 @@ def test_a_trust_path_issued_by_a_root_the_entry_does_not_list_has_no_root():
     assert outcome.trust_path.errors == ["attestation_root_not_found"]
     assert outcome.metadata_entry is None
     assert outcome.metadata_lookup_source == "aaguid"
+
+
+def test_an_entry_found_by_key_identifier_that_lists_no_root_is_not_reported_as_missing():
+    payload = mds_record._payload()
+    payload["entries"][-1]["metadataStatement"]["attestationRootCertificates"] = []
+
+    outcome = _evaluate("x5c-by-key-identifier", MdsAttestationVerifier(MetadataBlobPayload.from_dict(payload)))
+
+    assert outcome.trust_path.errors == ["attestation_root_not_found"]
+    assert outcome.metadata_lookup_source == "chain"
 
 
 def test_the_none_format_is_not_one_metadata_can_vouch_for():

@@ -47,7 +47,7 @@ export const ADVANCED_CEREMONY_TEXT = {
     registrationCompleting: 'Completing registration...',
     lastRegistration: 'Last registration',
     invalidHints: 'Invalid hint configuration.',
-    findingErrors: 'Its attestation did not verify: see Verification findings.',
+    findingErrors: 'See Verification findings for its errors.',
     findingWarnings: 'See Verification findings for its warnings.',
     notKept: 'This browser could not keep the credential: its storage is full or blocked. The credential exists on the authenticator and on the server, but this browser will not list it.',
     notKeptShort: 'This browser could not keep the credential.',
@@ -170,7 +170,7 @@ function textWarnings(json) {
         : [];
 }
 
-// What the toast adds of the attestation's findings: whether it verified, and where they are listed.
+// What the toast adds of the attestation's findings: whether any is an error, and where they are listed.
 function findingsNote(answer) {
     const { errors, warnings } = answerFindings(answer);
     if (errors.length) {

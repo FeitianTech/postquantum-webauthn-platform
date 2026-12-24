@@ -168,6 +168,8 @@ def evaluate_attestation(
 
     if not lookup.root:
         errors.append("attestation_root_not_found")
+        if lookup.source is None:
+            errors.append("metadata_entry_missing")
         return MdsEvaluation(TrustPathEvaluation(result, None, False, errors), None, lookup.source)
 
     trust_path = list(result.trust_path or [])

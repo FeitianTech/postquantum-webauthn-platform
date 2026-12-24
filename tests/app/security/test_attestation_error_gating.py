@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import uuid
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fido2 import cbor
 
@@ -167,14 +168,37 @@ def test_a_packed_self_attestation_registers_in_the_simple_tab_with_its_trust_fi
     assert kept["attestationWarnings"] == ["metadata_not_available", "trust_path_missing"]
 
 
-def test_with_metadata_a_self_attestation_registers_with_no_root_as_a_warning(simple_storage, mds_fixture_snapshot):
-    response = complete_simple_registration(entry_app().test_client(), Authenticator(), attestation="packed")
+@pytest.mark.parametrize(
+    ("aaguid", "no_entry"),
+    [(ES256_AND_EDDSA_AAGUID, []), (bytes(16), ["metadata_entry_missing"])],
+    ids=["a-listed-model", "not-listed"],
+)
+def test_with_metadata_a_self_attestation_registers_with_no_root_as_a_warning(
+    simple_storage, mds_fixture_snapshot, aaguid, no_entry
+):
+    response = complete_simple_registration(
+        entry_app().test_client(), Authenticator(aaguid=aaguid), attestation="packed"
+    )
 
     assert response.status_code == 200, response.get_json()
     checks = response.get_json()["relyingParty"]["registrationData"]["attestationChecks"]
     assert checks["errors"] == []
-    assert checks["warnings"] == ["trust_path_missing", "attestation_root_not_found", "metadata_entry_missing"]
+    assert checks["warnings"] == ["trust_path_missing", "attestation_root_not_found", *no_entry]
+    assert checks["metadata"]["available"] is not bool(no_entry)
     assert checks["root_valid"] is None
+
+
+def test_a_metadata_lookup_that_fails_is_not_reported_as_a_missing_entry(simple_storage, mds_fixture_snapshot, monkeypatch):
+    def _fail(_verifier, _aaguid):
+        raise RuntimeError("metadata unreachable")
+
+    monkeypatch.setattr(mds_verifier.IndexedVerifier, "find_entry_by_aaguid", _fail)
+    response = complete_simple_registration(
+        entry_app().test_client(), Authenticator(aaguid=ES256_AND_EDDSA_AAGUID), attestation="packed"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["warnings"] == ["trust_path_missing", "metadata_lookup_failed: metadata unreachable"]
 
 
 # --------------------------------------------------------------------------

@@ -134,10 +134,15 @@ def test_a_certificate_the_authenticator_sends_is_the_anchor_only_byte_for_byte(
     anchor = INTERMEDIATE if below else INTERMEDIATE_LEAF
 
     assert check([*below, anchor], anchors=[anchor]) == (True, [])
-    assert check([*below, _altered(anchor)], anchors=[anchor]) == (
-        None,
-        ["attestation_root_not_found", "metadata_entry_missing"],
-    )
+    assert check([*below, _altered(anchor)], anchors=[anchor]) == (None, ["attestation_root_not_found"])
+
+
+def test_a_chain_that_ends_in_no_listed_anchor_is_not_reported_as_a_missing_entry(check):
+    wrong_root = _leaf("Other Root", "root-two")
+    without_its_intermediate = INTERMEDIATE_LEAF
+
+    for leaf in (wrong_root, without_its_intermediate):
+        assert check([leaf], anchors=[ROOT]) == (None, ["attestation_root_not_found"])
 
 
 def test_an_anchor_sent_along_vouches_only_for_a_chain_that_verifies(check):

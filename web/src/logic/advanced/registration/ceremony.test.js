@@ -177,10 +177,10 @@ describe('advancedRegisteredMessage', () => {
     });
   });
 
-  it('warns that the attestation did not verify when it has errors', () => {
+  it('warns of the attestation\'s errors, pointing to where they are listed, not that it did not verify', () => {
     expect(MLDSA.complete.body.attestationErrors).toEqual(['trust_path_missing']);
     expect(advancedRegisteredMessage(MLDSA.complete.body)).toEqual({
-      text: 'Advanced registration successful! Algorithm: ML-DSA-44 (PQC). Its attestation did not verify: see Verification findings.',
+      text: 'Advanced registration successful! Algorithm: ML-DSA-44 (PQC). See Verification findings for its errors.',
       tone: 'warning',
     });
   });
@@ -196,7 +196,7 @@ describe('advancedRegisteredMessage', () => {
       tone: 'warning',
     });
     expect(advancedRegisteredMessage(MLDSA.complete.body, { kept: false }).text).toBe(
-      'Advanced registration successful! Algorithm: ML-DSA-44 (PQC). Its attestation did not verify: see Verification findings. This browser could not keep the credential.',
+      'Advanced registration successful! Algorithm: ML-DSA-44 (PQC). See Verification findings for its errors. This browser could not keep the credential.',
     );
   });
 
