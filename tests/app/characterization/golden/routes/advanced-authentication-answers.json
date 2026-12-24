@@ -186,7 +186,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "fb5c43f7533d6513f0a73ce4427b17d1d8074f0768e38a6c714c5d815cb81420",
+   "bodySha256": "794d76368f7f77a676d7852c26b1aa0195c51667bc269296e5f31ca54c562dcf",
    "body": {
     "actualResidentKey": true,
     "algo": "ES256 (ECDSA)",
@@ -262,9 +262,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": "none",
@@ -352,7 +352,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000112233445566778899aabbccddeeff00201540cbf45b5a0828b4b797267edbddbbfb85e86b3c0065c3fc2905f0fa57efa5a50102032620012158203cf828cd5a36779f26fa967bb1a20e22127efee1d68709d7afb7ac022558a9bf225820e01b0b99621b0f37de796c50f67712d8cc3695d34488688e54847cc37d106e5c",
       "authenticatorDataHash": "56b2826f059c9418adc7c44809a548de27c27ffad305c6752ebd0bbf9d78bbd5",
@@ -439,7 +439,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": "cross-platform",
       "authenticatorDataHash": "56b2826f059c9418adc7c44809a548de27c27ffad305c6752ebd0bbf9d78bbd5",
@@ -507,7 +507,7 @@
    "stored": [
     {
      "file": "artifacts/D_4GU6mjgNxOcyimZ4RAj7hEZv7zFbYaXIA8xL53Sj0/2ca9f82170cb7466b12500d502684ebcefc5ce5311b00db084db4be249812728.json",
-     "sha256": "a2e5c0c16ee90d95991850640529db9f5765e43b7ec575eee0a9f36b870f849c",
+     "sha256": "db5af1ed4f9151ff84e1616a5bd9915428deee1c4755cc83c03ea94e4ec7692d",
      "content": {
       "storageId": "FUDL9FtaCCi0t5cmftvdu_uF::1a0c4506c00::8519419803004b79b63be7ab3de1d328",
       "createdAt": 1790000000.0,
@@ -646,7 +646,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -737,7 +737,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -987,7 +987,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "959a1c64b9a1fa505234ec6c433b6be2e88ef1341cf149b6e030de11cc4719fc",
+   "bodySha256": "0b83bd3563c3adb4038fc9a432fa56b4934ba77c54d94b4dab0f517b39295a88",
    "body": {
     "actualResidentKey": null,
     "algo": "ES256 (ECDSA)",
@@ -1063,9 +1063,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "replayed",
     "credProtectUsed": "none",
@@ -1153,7 +1153,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000112233445566778899aabbccddeeff00209fbc32d43a5b5ffe6d75fb44cc6b42a627b6e526e4f0b9317a95043b276bf547a5010203262001215820d44c1c013a17a00f4eb4c48b6365664bc0ac5f19b08d8c78833b7847dce9b4f62258209d46c2643078a8d85319896312cac8872c501280d6df1304aad8186054e01dcd",
       "authenticatorDataHash": "fbf822b7b685c1ae704753a1e59f55205bceaf02cbd657d7df24de72b3bc84c9",
@@ -1219,7 +1219,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": "cross-platform",
       "authenticatorDataHash": "fbf822b7b685c1ae704753a1e59f55205bceaf02cbd657d7df24de72b3bc84c9",
@@ -1283,7 +1283,7 @@
    "stored": [
     {
      "file": "artifacts/D_4GU6mjgNxOcyimZ4RAj7hEZv7zFbYaXIA8xL53Sj0/f3d6d3d45cf2f84ae334987bde4a464dc295db4fb6bc78ce60bcd2433d591831.json",
-     "sha256": "4c4886b5ac9edf8e60b2ad415c91a6a61b3292b710292403c8630d5d221656aa",
+     "sha256": "60ff61c6aa02a0f70f9d79a2382e73038412c66be5975e1d6ac424f4943d1c16",
      "content": {
       "storageId": "n7wy1DpbX_5tdftEzGtCpie2::1a0c4506c00::c0908714dc8f4c09ada5e8aadacf9b9f",
       "createdAt": 1790000000.0,
@@ -1401,7 +1401,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -1489,7 +1489,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -1801,7 +1801,7 @@
     ],
     [
      "Content-Length",
-     "336"
+     "337"
     ],
     [
      "X-Content-Type-Options",
@@ -1852,7 +1852,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "57550361d2958185378c2b81e6523bd507d27081a4b58a5c0dab224e27dddedd",
+   "bodySha256": "cb4c194ae58a013892665c4cf11664a208d99bc2226552f8422777664c773d32",
    "body": {
     "algorithm": -7,
     "algorithmDescription": "ES256 (ECDSA)",
@@ -1865,7 +1865,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true
+    "verified": false
    }
   },
   {

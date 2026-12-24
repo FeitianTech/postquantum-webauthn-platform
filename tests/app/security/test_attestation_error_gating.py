@@ -250,7 +250,7 @@ def test_advanced_register_complete_surfaces_attestation_errors(advanced_storage
     assert payload["attestationSummary"]["verified"] is False
 
 
-def test_advanced_register_complete_reports_verified_when_clean(advanced_storage):
+def test_a_clean_advanced_registration_without_an_attestation_is_neither_verified_nor_not(advanced_storage):
     authenticator = Authenticator()
     client = entry_app().test_client()
     challenge = b"\x52" * 32
@@ -277,7 +277,10 @@ def test_advanced_register_complete_reports_verified_when_clean(advanced_storage
     payload = complete.get_json()
     assert payload["status"] == "OK"
     assert payload["attestationErrors"] == []
-    assert payload["attestationVerified"] is True
+    assert payload["attestationSummary"]["signatureValid"] is None
+    assert payload["attestationVerified"] is None
+    assert payload["attestationSummary"]["verified"] is None
+    assert payload["storedCredential"]["properties"]["attestationSummary"]["verified"] is None
 
 
 # --------------------------------------------------------------------------

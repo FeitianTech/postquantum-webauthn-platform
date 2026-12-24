@@ -190,7 +190,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "f0c5cf3f3bbb38f4b7d67c248ef806b62f4999b1c57faf4530f70dac1da9a4e6",
+   "bodySha256": "9a77befb9991fe0d6919d488834c9f458970f099717ee1cd4bc1426d7d358278",
    "body": {
     "actualResidentKey": null,
     "algo": "RS256 (RSA)",
@@ -266,9 +266,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": "userVerificationRequired",
@@ -356,7 +356,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000000000000000000000000000000000002070e193ac76e919d2a029b8f06d5c53495578f288b58575ba3ee345ab80f33708a401030339010020590100cbad0652198d8055af2cd4f343c10d255c7566a4ec7f810a001386aaf849d4d8e2ad4f2d7b5b50afd588e6d75596357e2f723a0a75b97692e9456d120eac6b2f2d1d5ce7b8bc4e58f1dafeacada13751569b751206fc61de9aef4effc5ccecf421c9b8b9e35fe0e03042e2010d287a4a1a69577f399c6319bb7ccc0c549a14698a90ebbfa48a069605fad497e6c6c1b772d242252d7544a1118111c94182d7f5ab017d3f1d7c1ffe97f6e93052d4c6e45c1361de9d41b08d190661d7d241664e03397073802ac509c9981a4e40e87ebfbe21ffe54957e6fc86986d79ed0b8395025b7de947e56f102c832f7dbcea4195088381cb330780e00404913a3608f19f2143010001",
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -427,7 +427,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -491,7 +491,7 @@
    "stored": [
     {
      "file": "artifacts/UY1Q3aJ51FaIt4g0lxH6dHI6zZGMYthL9vyCT-NEfIA/e0a7d07676dd951985997c62669fa2e54edef57021a1573bd841aa3193af46da.json",
-     "sha256": "e5fed6753af81d059eeb3b538997ddd22f88dbc9d711127a802763d8bd4c6ed4",
+     "sha256": "f2dd22812e470c6c88e0706ca059477cbba12d8cfdfe9d6fb5bbadbcd583058e",
      "content": {
       "storageId": "cOGTrHbpGdKgKbjwbVxTSVV4::1a0c4506c00::4c2b8bcaeabd4dd8ae3e09ee7e49a620",
       "createdAt": 1790000000.0,
@@ -614,7 +614,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -702,7 +702,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -941,7 +941,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "a8e4aaa6ec66dd576f752c7c90d19ebd8255641999839c9a38e55c242049a2f3",
+   "bodySha256": "e5d5621686448b1d8cc6cff9fe968aee3beee8d1aef487b7438ba2a57c7f0e22",
    "body": {
     "actualResidentKey": null,
     "algo": "RS256 (RSA)",
@@ -1017,9 +1017,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": 9,
@@ -1107,7 +1107,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000000000000000000000000000000000002070e193ac76e919d2a029b8f06d5c53495578f288b58575ba3ee345ab80f33708a401030339010020590100cbad0652198d8055af2cd4f343c10d255c7566a4ec7f810a001386aaf849d4d8e2ad4f2d7b5b50afd588e6d75596357e2f723a0a75b97692e9456d120eac6b2f2d1d5ce7b8bc4e58f1dafeacada13751569b751206fc61de9aef4effc5ccecf421c9b8b9e35fe0e03042e2010d287a4a1a69577f399c6319bb7ccc0c549a14698a90ebbfa48a069605fad497e6c6c1b772d242252d7544a1118111c94182d7f5ab017d3f1d7c1ffe97f6e93052d4c6e45c1361de9d41b08d190661d7d241664e03397073802ac509c9981a4e40e87ebfbe21ffe54957e6fc86986d79ed0b8395025b7de947e56f102c832f7dbcea4195088381cb330780e00404913a3608f19f2143010001",
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -1178,7 +1178,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -1242,7 +1242,7 @@
    "stored": [
     {
      "file": "artifacts/UY1Q3aJ51FaIt4g0lxH6dHI6zZGMYthL9vyCT-NEfIA/675997dfdc1e95df89f6547473cea136ec23678ebf65b62fdadd2ead7a29e4ca.json",
-     "sha256": "1a10b4321b9b0e45f335716569be94251388d6823146d140871b1e573a6f2def",
+     "sha256": "3383c0d84d625eceb799937686dc457fb02102699602f0215560da45bccd3b32",
      "content": {
       "storageId": "cOGTrHbpGdKgKbjwbVxTSVV4::1a0c4506c00::43fbae171d324f4e8953762ba73f896c",
       "createdAt": 1790000000.0,
@@ -1365,7 +1365,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -1453,7 +1453,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -1692,7 +1692,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "9f89f802da452819ca846f3e0115652d8f190e7cd8c954cff9d87ad637512ff3",
+   "bodySha256": "a94b01c98e9d4ebcbd7c42204926aa0aa7d28b563c3cef086a8053df8aa0afc2",
    "body": {
     "actualResidentKey": null,
     "algo": "RS256 (RSA)",
@@ -1768,9 +1768,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": "userVerificationRequired",
@@ -1858,7 +1858,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000000000000000000000000000000000002070e193ac76e919d2a029b8f06d5c53495578f288b58575ba3ee345ab80f33708a401030339010020590100cbad0652198d8055af2cd4f343c10d255c7566a4ec7f810a001386aaf849d4d8e2ad4f2d7b5b50afd588e6d75596357e2f723a0a75b97692e9456d120eac6b2f2d1d5ce7b8bc4e58f1dafeacada13751569b751206fc61de9aef4effc5ccecf421c9b8b9e35fe0e03042e2010d287a4a1a69577f399c6319bb7ccc0c549a14698a90ebbfa48a069605fad497e6c6c1b772d242252d7544a1118111c94182d7f5ab017d3f1d7c1ffe97f6e93052d4c6e45c1361de9d41b08d190661d7d241664e03397073802ac509c9981a4e40e87ebfbe21ffe54957e6fc86986d79ed0b8395025b7de947e56f102c832f7dbcea4195088381cb330780e00404913a3608f19f2143010001",
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -1929,7 +1929,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -1993,7 +1993,7 @@
    "stored": [
     {
      "file": "artifacts/UY1Q3aJ51FaIt4g0lxH6dHI6zZGMYthL9vyCT-NEfIA/3f3383afd58bfd3c98c684f082245fca9ba607153b453e3c9522c3995525f02f.json",
-     "sha256": "d144a831d11cdaf94e53d9e056d6418ad8ce09d2294b7010d676a51ff7049a2a",
+     "sha256": "d068e903b13d4dc9590fc9b1f9f8891c94694d8c0e03b5c458df193886b4a538",
      "content": {
       "storageId": "cOGTrHbpGdKgKbjwbVxTSVV4::1a0c4506c00::8e466d9930134a389550cf73e468257a",
       "createdAt": 1790000000.0,
@@ -2116,7 +2116,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -2204,7 +2204,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -2445,7 +2445,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "43987d3f422dfa33b678cfc22abcfe0d8294dc03f5b6a524171abb08ce02d140",
+   "bodySha256": "2e247d4cb62409f5acb8c823b9259f1a74e2e727966c7939ab91ae2216df4128",
    "body": {
     "actualResidentKey": null,
     "algo": "RS256 (RSA)",
@@ -2521,9 +2521,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": "none",
@@ -2611,7 +2611,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000000000000000000000000000000000002070e193ac76e919d2a029b8f06d5c53495578f288b58575ba3ee345ab80f33708a401030339010020590100cbad0652198d8055af2cd4f343c10d255c7566a4ec7f810a001386aaf849d4d8e2ad4f2d7b5b50afd588e6d75596357e2f723a0a75b97692e9456d120eac6b2f2d1d5ce7b8bc4e58f1dafeacada13751569b751206fc61de9aef4effc5ccecf421c9b8b9e35fe0e03042e2010d287a4a1a69577f399c6319bb7ccc0c549a14698a90ebbfa48a069605fad497e6c6c1b772d242252d7544a1118111c94182d7f5ab017d3f1d7c1ffe97f6e93052d4c6e45c1361de9d41b08d190661d7d241664e03397073802ac509c9981a4e40e87ebfbe21ffe54957e6fc86986d79ed0b8395025b7de947e56f102c832f7dbcea4195088381cb330780e00404913a3608f19f2143010001",
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -2682,7 +2682,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "72de7e1ede02de69c067d8275cc44b8d7419c3bb809d838652ac2d582a2c5c21",
@@ -2748,7 +2748,7 @@
    "stored": [
     {
      "file": "artifacts/UY1Q3aJ51FaIt4g0lxH6dHI6zZGMYthL9vyCT-NEfIA/68d2c9fd722d84ce5803fa3591e3273cd98356854f3a96dc183001f5563780df.json",
-     "sha256": "5f6da652b06b8253344a0d7857513200cee06428e5cfcfaf7dff8506ff348dcc",
+     "sha256": "b5b480659e1fd9c1e560650d3717cacbd73109a026527151fa3a2c24f51ceaf0",
      "content": {
       "storageId": "cOGTrHbpGdKgKbjwbVxTSVV4::1a0c4506c00::abf93d5a9d944bc3b84db79e2d75ba5a",
       "createdAt": 1790000000.0,
@@ -2871,7 +2871,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -2961,7 +2961,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,

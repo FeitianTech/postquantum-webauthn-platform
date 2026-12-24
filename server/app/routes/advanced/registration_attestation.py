@@ -88,7 +88,8 @@ def summarise_attestation(attestation_checks: Mapping[str, Any]) -> dict[str, An
         "rpIdHashValid": rp_id_hash_valid,
         "aaguidMatch": aaguid_match,
         "errors": errors,
-        "verified": not errors,
+        # None when nothing was wrong but no signature was checked (a "none" attestation).
+        "verified": False if errors else None if signature_valid is None else True,
     }
     metadata_summary = checks_safe.get("metadata")
     if isinstance(metadata_summary, Mapping):

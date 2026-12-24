@@ -15,6 +15,7 @@ from typing import Any
 from fido2.cose import CoseKey, UnsupportedKey
 from flask import jsonify
 
+from ...challenge_registry import CHALLENGE_FRESH
 from ...config import relying_party
 from ...encoding import encode_base64url
 from ...webauthn import assertion_checks, assertion_hash, client_binary, pqc
@@ -174,9 +175,10 @@ def _verified_payload(
         debug_info["algorithm"] = auth_alg
         debug_info["algorithmDescription"] = pqc.describe_algorithm(auth_alg)
 
+    findings = _assertion_findings(response, parts, selected_record)
     response_payload: dict[str, Any] = {
         "status": "OK",
-        "verified": True,
+        "verified": "assertionErrors" not in findings and trace["challengeStatus"] == CHALLENGE_FRESH,
         "signatureVerified": True,
         "challengeSource": trace["challengeSource"],
         "challengeStatus": trace["challengeStatus"],
@@ -192,7 +194,7 @@ def _verified_payload(
         response_payload["signCountStatus"] = sign_count_status(
             stored_sign_count, sign_count_value
         )
-    response_payload.update(_assertion_findings(response, parts, selected_record))
+    response_payload.update(findings)
     return response_payload
 
 

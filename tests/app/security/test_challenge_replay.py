@@ -251,15 +251,17 @@ def test_advanced_replayed_server_challenge_is_reported_as_replayed():
     assert first.status_code == 200, first.get_json()
     assert first.get_json()["challengeSource"] == "server-session"
     assert first.get_json()["challengeStatus"] == "fresh"
+    assert first.get_json()["verified"] is True
 
     _restore_cookie(client, cookie_with_state)
     replay = _advanced_complete(client, stored_entry, assertion, challenge)
 
     # Permissive: the request editor is not blocked ...
     assert replay.status_code == 200, replay.get_json()
-    # ... but it is never told the challenge was fresh.
+    # ... but it is never told the challenge was fresh, nor that the sign-in is verified.
     assert replay.get_json()["challengeSource"] == "server-session"
     assert replay.get_json()["challengeStatus"] == "replayed"
+    assert (replay.get_json()["signatureVerified"], replay.get_json()["verified"]) == (True, False)
 
 
 def test_advanced_replay_is_reported_on_failure_responses_too():

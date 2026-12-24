@@ -939,7 +939,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "585b68060464e4eef212f049b7592bbda77cf4c19ad9a7feb5e554cbece2b2b3",
+   "bodySha256": "cad11bdfb9ff0cba1f352c251ec567497745cc5f4a5ec9b49eeac13f2ab14f4e",
    "body": {
     "actualResidentKey": null,
     "algo": "EdDSA",
@@ -1015,9 +1015,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "replayed",
     "credProtectUsed": "none",
@@ -1105,7 +1105,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d976345000000000000000000000000000000000000000000204bc8547d4e92efd07f1e361decd22b7597611e2c96e7e17ed67c3a25e83026a6a40101032720062158203a3ebbc76df323ab3ffdb3a304b10a0eca8eedd02448340b9fd551771e23a22b",
       "authenticatorDataHash": "4eadb2a56a82c2b6b92292f1fbd559d9f7fab32388a1ea9c54da9e0b8fb9451d",
@@ -1170,7 +1170,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "4eadb2a56a82c2b6b92292f1fbd559d9f7fab32388a1ea9c54da9e0b8fb9451d",
@@ -1234,7 +1234,7 @@
    "stored": [
     {
      "file": "artifacts/y7a22hDGMJbVWvLaQpWMyAJpVpRrBM03YqbmmYSx30o/94b041202bd4418f3b34c74e47069905cd5a6ed995e34409ef9ac2aa2f159a5a.json",
-     "sha256": "e45c1c3e5ca5d0485a119648722e7a29594adc3fe1def52afd47c477ff525925",
+     "sha256": "53ed9d805e520ddd335f6d0026fb66f2547d36e696c39c82a07c1897f15e3431",
      "content": {
       "storageId": "S8hUfU6S79B_HjYd7NIrdZdh::1a0c4506c00::5de2b3b7fa71431faec2dbfdf16652f7",
       "createdAt": 1790000000.0,
@@ -1351,7 +1351,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -1439,7 +1439,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,
@@ -1672,7 +1672,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "1690079dc6c042568c63fcdf566adae622a2bd7d2c8630f8be5733e8fa535bdf",
+   "bodySha256": "d54ed82364f954c9458e0b5a9a43e7de508dd36c3b5dd84cc879c37bd65b3dc2",
    "body": {
     "actualResidentKey": null,
     "algo": "RS256 (RSA)",
@@ -1750,12 +1750,12 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true,
+     "verified": null,
      "warnings": [
       "rsa_modulus_too_short: 1024 bits"
      ]
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "replayed",
     "credProtectUsed": "none",
@@ -1845,7 +1845,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true,
+       "verified": null,
        "warnings": [
         "rsa_modulus_too_short: 1024 bits"
        ]
@@ -1913,7 +1913,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true,
+       "verified": null,
        "warnings": [
         "rsa_modulus_too_short: 1024 bits"
        ]
@@ -1983,7 +1983,7 @@
    "stored": [
     {
      "file": "artifacts/y7a22hDGMJbVWvLaQpWMyAJpVpRrBM03YqbmmYSx30o/164444fd0b1475021f25759afbb2f887323064eed48fca449172139d7ec25488.json",
-     "sha256": "a810544d64e1c78d25a81429b761473ccff1628356046db1eeea17d319b56a27",
+     "sha256": "0849a4d999fe346befd9b4376041ebaab87cb9e7c1bd58705ace18fe9b804357",
      "content": {
       "storageId": "0PUa32VH2P4RcYKtpqq-VIxp::1a0c4506c00::58ff2b347dc34558b0d34e82ac57156e",
       "createdAt": 1790000000.0,
@@ -2102,7 +2102,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -2195,7 +2195,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,

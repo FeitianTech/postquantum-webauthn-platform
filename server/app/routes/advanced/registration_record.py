@@ -159,7 +159,7 @@ def build_debug_info(
         "attestationChecks": analysis["checksSafe"],
         "attestationSummary": analysis["summary"],
         "attestationErrors": analysis["errors"],
-        "attestationVerified": not analysis["errors"],
+        "attestationVerified": analysis["summary"]["verified"],
         "challengeSource": challenge_source,
     }
 

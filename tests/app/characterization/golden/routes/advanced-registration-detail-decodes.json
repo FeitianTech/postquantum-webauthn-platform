@@ -186,7 +186,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "650e7bca62d7247dd219ee3337c407f1c30c81fc6d743abe3758e60613754725",
+   "bodySha256": "f135695047650fa2e8a1ed659e053a3588b5101b72806b7d5a7bbaa9d7507695",
    "body": {
     "actualResidentKey": null,
     "algo": "ES256 (ECDSA)",
@@ -262,9 +262,9 @@
      "rootValid": null,
      "rpIdHashValid": true,
      "signatureValid": null,
-     "verified": true
+     "verified": null
     },
-    "attestationVerified": true,
+    "attestationVerified": null,
     "challengeSource": "server-session",
     "challengeStatus": "fresh",
     "credProtectUsed": "none",
@@ -352,7 +352,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763450000000000112233445566778899aabbccddeeff0020f93ff0dcc83c2297c9968561364efd5c3e6e5b8160c013b02a20e3156a480fd4a5010203262001215820b8aaac44493e352de858ed7011e1eac3c4f257a776dcac1853c148b2e8cd9e6d225820f185cf34b760fa06cb679c7ed7c1c674ac8d08efc5dff716f3a890e8d3d7271f",
       "authenticatorDataHash": "1228117600c85da697ff52968adecad139537c92c5d8da23b68dd1dfef3fbb2c",
@@ -417,7 +417,7 @@
        "rootValid": null,
        "rpIdHashValid": true,
        "signatureValid": null,
-       "verified": true
+       "verified": null
       },
       "authenticatorAttachment": null,
       "authenticatorDataHash": "1228117600c85da697ff52968adecad139537c92c5d8da23b68dd1dfef3fbb2c",
@@ -481,7 +481,7 @@
    "stored": [
     {
      "file": "artifacts/MGihcu5AJ9caEs8pcTwU5vGhLVdNVpL9y2ZPHJu5KJk/9650b49943337bca7f486c504840ce94c4f09ee75fcbbb4494eba29d0620c23f.json",
-     "sha256": "709b2564d5127e62cca17811fd7803205661aeffa1e8dc5a651af4c90245f9f1",
+     "sha256": "6a0d7ed8579a81fdd7ab9ab6a7b1392f631d1ecd19e38f045a375810a68bd069",
      "content": {
       "storageId": "-T_w3Mg8IpfJloVhNk79XD5u::1a0c4506c00::a9a0b8b703ff42c6a9e09a413c8aa9fb",
       "createdAt": 1790000000.0,
@@ -598,7 +598,7 @@
            "rpIdHashValid": true,
            "aaguidMatch": null,
            "errors": [],
-           "verified": true,
+           "verified": null,
            "metadata": {
             "available": false,
             "description": null,
@@ -686,7 +686,7 @@
           "rpIdHashValid": true,
           "aaguidMatch": null,
           "errors": [],
-          "verified": true,
+          "verified": null,
           "metadata": {
            "available": false,
            "description": null,

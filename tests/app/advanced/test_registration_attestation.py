@@ -1,6 +1,8 @@
 """Tests for the attestation checks advanced register complete runs."""
 from __future__ import annotations
 
+import pytest
+
 from server.app.routes.advanced import registration_attestation
 from tests.app.security.ceremony_helpers import (
     ORIGIN,
@@ -53,6 +55,23 @@ def test_a_chain_that_did_not_verify_leaves_the_attestation_unverified():
     assert analysis["errors"] == ["certificate_chain_invalid"]
     assert analysis["rootValid"] is False
     assert analysis["summary"]["verified"] is False
+
+
+@pytest.mark.parametrize(
+    ("signature_valid", "errors", "verified"),
+    [
+        (True, [], True),
+        (None, [], None),
+        (True, ["certificate_chain_invalid"], False),
+        (None, ["unsupported_attestation: compound"], False),
+    ],
+)
+def test_an_attestation_is_verified_only_if_its_signature_was_checked_and_nothing_was_wrong(
+    signature_valid, errors, verified
+):
+    analysis = registration_attestation.summarise_attestation({"signature_valid": signature_valid, "errors": errors})
+
+    assert analysis["summary"]["verified"] is verified
 
 
 def test_a_blank_error_is_left_out_of_the_summary():

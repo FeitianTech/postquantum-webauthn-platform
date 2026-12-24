@@ -248,7 +248,7 @@
     ],
     [
      "Content-Length",
-     "336"
+     "337"
     ],
     [
      "X-Content-Type-Options",
@@ -299,7 +299,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "c3217f7bd7f4017b4391e2d957daee8778a40d2222b4536f4f3234670c42e715",
+   "bodySha256": "225c53f56ac56e5dbf52c4b286a5b33c387ac83c67c1744b389871ed9fe7c644",
    "body": {
     "algorithm": -7,
     "algorithmDescription": "ES256 (ECDSA)",
@@ -312,7 +312,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true
+    "verified": false
    }
   },
   {
@@ -719,7 +719,7 @@
     ],
     [
      "Content-Length",
-     "329"
+     "330"
     ],
     [
      "X-Content-Type-Options",
@@ -770,7 +770,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "b2259d3f92c2abce630ee2436ef3d6290b35107341b389fede0dd69ef074cbca",
+   "bodySha256": "8e1a06b2759086cae14b6c3e85ea4cc95f779ea70eb2143917932979713e0caf",
    "body": {
     "algorithm": -7,
     "algorithmDescription": "ES256 (ECDSA)",
@@ -783,7 +783,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true
+    "verified": false
    }
   },
   {
@@ -876,7 +876,7 @@
     ],
     [
      "Content-Length",
-     "321"
+     "322"
     ],
     [
      "X-Content-Type-Options",
@@ -927,7 +927,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "6b4c08fdcba808eb41ef1cb858798951a5bed8ffddb85d3d44641dcebabdf95c",
+   "bodySha256": "03c1ebef3b4b3910e4c46422dc4de55e880dfb178ae05cc125f0de3784513786",
    "body": {
     "algorithm": -8,
     "algorithmDescription": "EdDSA",
@@ -940,7 +940,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true
+    "verified": false
    }
   },
   {
@@ -1033,7 +1033,7 @@
     ],
     [
      "Content-Length",
-     "332"
+     "333"
     ],
     [
      "X-Content-Type-Options",
@@ -1084,7 +1084,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "a9df3ec5bad6ddaeefab8287b6f6c942fa9157ea0466397dfb10316cebdbc501",
+   "bodySha256": "8859372e4bdd7738b25b14468760abeab87a58e7d0f27ff916045a149008c2fc",
    "body": {
     "algorithm": -49,
     "algorithmDescription": "ML-DSA-65 (PQC)",
@@ -1097,7 +1097,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true
+    "verified": false
    }
   },
   {

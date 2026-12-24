@@ -210,7 +210,8 @@ def test_a_verified_assertion_reports_what_its_backup_flags_say_and_refuses_noth
 
     assert response.status_code == 200, response.get_json()
     body = response.get_json()
-    assert (body["status"], body["verified"]) == ("OK", True)
+    assert (body["status"], body["signatureVerified"]) == ("OK", True)
+    assert body["verified"] is ("assertionErrors" not in reported)
     assert {key: body[key] for key in ("assertionErrors", "warnings") if key in body} == reported
 
 
@@ -229,7 +230,7 @@ def test_a_verified_assertion_reports_what_its_client_data_says_and_refuses_noth
 
     assert response.status_code == 200, response.get_json()
     body = response.get_json()
-    assert (body["status"], body["verified"]) == ("OK", True)
+    assert (body["status"], body["signatureVerified"], body["verified"]) == ("OK", True, False)
     assert body["assertionErrors"] == ["origin_mismatch", "cross_origin_not_allowed", "backup_state_without_eligibility"]
 
 
@@ -252,7 +253,23 @@ def test_a_verified_assertion_reports_its_user_handle_against_the_saved_credenti
 
     assert response.status_code == 200, response.get_json()
     body = response.get_json()
-    assert (body["verified"], body["userHandleStatus"], body.get("assertionErrors")) == (True, status, errors)
+    assert (body["userHandleStatus"], body.get("assertionErrors")) == (status, errors)
+    assert (body["signatureVerified"], body["verified"]) == (True, errors is None)
+
+
+def test_an_assertion_for_an_expired_challenge_is_answered_but_not_as_verified():
+    authenticator = Authenticator()
+    credentials = [authenticator.stored_credential_entry()]
+    client = entry_app().test_client()
+    begin(client, credentials)
+    with client.session_transaction() as session_state:
+        session_state["advanced_auth_state"] = {**session_state["advanced_auth_state"], "issued_at": 0.0}
+
+    response = complete(client, credentials, assertion_payload(authenticator, challenge=CHALLENGE))
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert (body["challengeStatus"], body["signatureVerified"], body["verified"]) == ("expired", True, False)
 
 
 def test_a_complete_that_sends_no_credentials_finds_none_whatever_its_begin_was_sent():

@@ -120,7 +120,7 @@ _ANALYSIS = {
     "rpIdHashValid": True,
     "aaguidMatch": None,
     "checksSafe": {},
-    "summary": {},
+    "summary": {"verified": True},
     "errors": [],
 }
 

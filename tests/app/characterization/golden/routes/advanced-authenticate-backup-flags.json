@@ -248,7 +248,7 @@
     ],
     [
      "Content-Length",
-     "405"
+     "406"
     ],
     [
      "X-Content-Type-Options",
@@ -299,7 +299,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "ec32c8cd1deaece3322594c890ed1b99c474348ee1c92af7f6e268fe16d81cad",
+   "bodySha256": "087329b1324fdf3dd5d82e84ca081cca978fcb98c458e6099c9bb3a19e1fc082",
    "body": {
     "algorithm": -7,
     "algorithmDescription": "ES256 (ECDSA)",
@@ -312,7 +312,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true,
+    "verified": false,
     "warnings": [
      "backup_eligibility_changed: set at registration, not set now"
     ]
@@ -408,7 +408,7 @@
     ],
     [
      "Content-Length",
-     "460"
+     "461"
     ],
     [
      "X-Content-Type-Options",
@@ -459,7 +459,7 @@
      "contents": null
     }
    ],
-   "bodySha256": "aa1ceb704537643cca81cb1774b7f46ee6e8d1c77d368106f450b6042385728d",
+   "bodySha256": "939b2688ff80b6aab4c28f55ffdbac8c8383f7c90ffc214a42591c92378ed69f",
    "body": {
     "algorithm": -7,
     "algorithmDescription": "ES256 (ECDSA)",
@@ -475,7 +475,7 @@
     "signatureVerified": true,
     "status": "OK",
     "userHandleStatus": "absent",
-    "verified": true,
+    "verified": false,
     "warnings": [
      "backup_eligibility_changed: set at registration, not set now"
     ]
