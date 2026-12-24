@@ -1,5 +1,6 @@
 // How the explorer's filters match and its columns sort. No DOM.
 
+import { aaguidGuid, aaguidHex } from '../../shared/aaguid.js';
 import { FILTER_CONFIG } from '../constants.js';
 import { isCertifiedStatus, normaliseEnumKey } from '../formatters.js';
 
@@ -123,8 +124,9 @@ export function filteredExplorerColumns(filters) {
 }
 
 // Whether an entry passes every filter (all must). A filter is the text typed or
-// picked, found ignoring case in the text of a column it reads; Certification and
-// Status read as status filters, against the options each offers.
+// picked, found ignoring case in the text of a column it reads, or the AAGUID it
+// spells (undashed, in braces, base64url, …) as the ID column writes it; Certification
+// and Status read as status filters, against the options each offers.
 /**
  * @param {Record<string, any>} entry
  * @param {Record<string, string>} filters
@@ -139,8 +141,12 @@ export function matchesExplorerFilters(entry, filters, optionLists = {}) {
         if (STATUS_COLUMNS.has(key)) {
             return matchesStatusFilter(entry[key], value, optionLists[key] || []);
         }
-        const query = value.toLowerCase();
-        return filterColumns(key).some(column => (entry[column] || '').toLowerCase().includes(query));
+        const aaguid = aaguidGuid(value) || aaguidGuid(aaguidHex(value));
+        const queries = [value.toLowerCase(), aaguid].filter(Boolean);
+        return filterColumns(key).some(column => {
+            const text = (entry[column] || '').toLowerCase();
+            return queries.some(query => text.includes(query));
+        });
     });
 }
 

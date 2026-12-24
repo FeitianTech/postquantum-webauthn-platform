@@ -164,6 +164,36 @@ describe('filters', () => {
     expect(matchesExplorerFilters({}, { search: 'x' })).toBe(false);
   });
 
+  it.each([
+    ['dashed', '0b4f3699-4016-4fa5-8e32-9948e0dce59c'],
+    ['undashed', '0b4f369940164fa58e329948e0dce59c'],
+    ['upper-case', '0B4F369940164FA58E329948E0DCE59C'],
+    ['braced', '{0B4F3699-4016-4FA5-8E32-9948E0DCE59C}'],
+    ['padded', ' 0b4f3699-4016-4fa5-8e32-9948e0dce59c\t'],
+    ['spaced', '0b4f3699 4016 4fa5 8e32 9948e0dce59c'],
+    ['oddly dashed', '0b4f3699-40164fa58e32-9948e0dce59c'],
+    ['base64url', 'C082mUAWT6WOMplI4NzlnA'],
+    ['base64', 'C082mUAWT6WOMplI4NzlnA=='],
+  ])('finds the one entry of a %s AAGUID', (_spelling, search) => {
+    const key = { name: 'Key', id: '0b4f3699-4016-4fa5-8e32-9948e0dce59c' };
+    const others = [{ name: 'Near', id: '0b4f3699-4016-4fa5-8e32-9948e0dce59d' }, { name: 'U2F', id: '1234#5678' }, { name: 'Nameless' }];
+    expect([key, ...others].filter(entry => matchesExplorerFilters(entry, { search }))).toEqual([key]);
+  });
+
+  it('still finds the text of an AAGUID as typed, and any other text only as typed', () => {
+    const hex = '0b4f369940164fa58e329948e0dce59c';
+    const byKeyIdentifier = { name: 'U2F Key', id: `${hex}00112233` };
+    const byName = { name: `Key ${hex}`, id: '1234#5678' };
+    const byAaguid = { name: 'Key', id: '0b4f3699-4016-4fa5-8e32-9948e0dce59c' };
+    const found = search => [byKeyIdentifier, byName, byAaguid].filter(entry => matchesExplorerFilters(entry, { search }));
+    expect(found(hex)).toEqual([byKeyIdentifier, byName, byAaguid]);
+    expect(found(hex.slice(0, 31))).toEqual([byKeyIdentifier, byName]);
+    expect(found('0b4f3699')).toEqual([byKeyIdentifier, byName, byAaguid]);
+    const byBase64Url = { name: 'Key C082mUAWT6WOMplI4NzlnA', id: '1234#5678' };
+    expect([byBase64Url, byAaguid].filter(entry => matchesExplorerFilters(entry, { search: 'C082mUAWT6WOMplI4NzlnA' })))
+      .toEqual([byBase64Url, byAaguid]);
+  });
+
   it('names the columns the filters in use read', () => {
     expect([...filteredExplorerColumns({ search: 'x', protocol: '', commonName: 'y' })]).toEqual(['name', 'id', 'commonName']);
     expect(filteredExplorerColumns({ search: '' }).size).toBe(0);
