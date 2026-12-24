@@ -41,8 +41,14 @@ def _evaluate_classical_attestation_root(
 
     trust_path = list(getattr(attestation_result, "trust_path", []) or [])
     manual_chain_valid = _verify_trust_path(trust_path, errors)
-    chain_valid_dates = _trust_path_dates_valid(trust_path, now, errors)
-    metadata = _evaluate_with_metadata(verifier, attestation_object, client_data_hash, warnings, errors)
+    metadata = _evaluate_with_metadata(verifier, attestation_object, client_data_hash, warnings)
+    root = metadata.trust_details.ca_certificate if metadata.trust_details is not None else None
+    # The metadata's listing is what vouches for a root, whatever its dates, sent along or not.
+    chain_valid_dates = _trust_path_dates_valid(evaluation.certificates_below(trust_path, root), now, errors)
+    if metadata.trust_details is not None:
+        # The evaluation checks the trust path's own links again, with the root: a
+        # failure the trust path already reported is not listed twice.
+        errors.extend(error for error in metadata.trust_details.errors if error not in errors)
 
     trusted_ca = _trusted_ca(metadata, errors)
     checks["trusted_ca"] = trusted_ca
@@ -117,7 +123,6 @@ def _evaluate_with_metadata(
     attestation_object: Any,
     client_data_hash: bytes,
     warnings: list[str],
-    errors: list[str],
 ) -> _MetadataEvaluation:
     """The attestation evaluated against the MDS metadata, when there is a verifier."""
 
@@ -127,11 +132,7 @@ def _evaluate_with_metadata(
     # Only a statement fido2 has already verified gets here, so its format is one
     # evaluate_attestation reads, and every other failure is in its trust path.
     outcome = evaluation.evaluate_attestation(verifier, attestation_object, client_data_hash)
-    trust_details = outcome.trust_path
-    # The evaluation checks the trust path's own links again, with the root: a
-    # failure the trust path already reported is not listed twice.
-    errors.extend(error for error in trust_details.errors if error not in errors)
-    return _MetadataEvaluation(trust_details, outcome.metadata_entry, outcome.metadata_lookup_source, False)
+    return _MetadataEvaluation(outcome.trust_path, outcome.metadata_entry, outcome.metadata_lookup_source, False)
 
 
 def _trusted_ca(metadata: _MetadataEvaluation, errors: list[str]) -> bool:

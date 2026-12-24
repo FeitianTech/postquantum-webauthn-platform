@@ -372,6 +372,7 @@ def certificate(
     algorithm: Any = None,
     rsa_padding: Any = None,
     ecdsa_deterministic: bool | None = None,
+    not_after: datetime.datetime = NOT_AFTER,
 ) -> bytes:
     """A certificate for ``public_key``, signed by the fixed Ed25519 CA unless told otherwise.
 
@@ -387,7 +388,7 @@ def certificate(
         .public_key(public_key)
         .serial_number(serial)
         .not_valid_before(NOT_BEFORE)
-        .not_valid_after(NOT_AFTER)
+        .not_valid_after(not_after)
     )
     for extension, critical in extensions:
         builder = builder.add_extension(extension, critical=critical)
