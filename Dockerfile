@@ -61,12 +61,13 @@ COPY tools/build_static_assets.py /tmp/build_static_assets.py
 # verifies the BLOB against the pinned trust root before writing it.
 COPY tools/__init__.py tools/update_mds_snapshot.py /app/tools/
 
-# Precompile the server's bytecode at build time; PYTHONDONTWRITEBYTECODE only
-# stops writes at runtime, so every cold start would otherwise recompile it.
+# Precompile the server and Python's standard library, which the base image ships
+# without bytecode; PYTHONDONTWRITEBYTECODE stops writes at runtime, so every cold
+# start would otherwise recompile them. Nothing here runs pip, so it is left out.
 # The web export, whose file names carry their own hashes, gets precompressed
 # .gz variants.
 RUN rm -rf /usr/local/lib/python3.12/ensurepip \
-    && python -m compileall -q -j 0 /app/server \
+    && python -m compileall -q -j 0 -x /site-packages/pip/ /usr/local/lib/python3.12 /app/server \
     && python /tmp/build_static_assets.py /app/web/out \
     && rm /tmp/build_static_assets.py
 
