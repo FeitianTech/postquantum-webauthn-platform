@@ -56,6 +56,7 @@ const HEADERS = [
 const header = (name: string) => screen.getAllByRole('columnheader').find((cell) => cell.textContent?.startsWith(name))!;
 const rowOf = (entry: MdsEntry) => document.querySelector<HTMLTableRowElement>(`tr[data-entry-id="${CSS.escape(entry.entryId)}"]`)!;
 const cellsOf = (entry: MdsEntry) => within(rowOf(entry)).getAllByRole('cell');
+const toggleOf = (entry: MdsEntry) => within(cellsOf(entry)[1]).getByRole('button', { name: /^Show (all|less) of/ });
 const names = () => [...document.querySelectorAll('tbody tr[data-entry-id]')].map((row) => row.querySelector('a')?.textContent ?? '');
 
 afterEach(() => {
@@ -206,6 +207,16 @@ describe('the MDS table: its columns', () => {
 });
 
 describe('the MDS table: rows that expand', () => {
+  it('says that a row is expanded on its button, not on the row, where a table allows no such state', async () => {
+    renderTable();
+    const entry = entryNamed('Fixture U2F Key');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'false');
+    expect(rowOf(entry)).not.toHaveAttribute('aria-expanded');
+    await userEvent.click(toggleOf(entry));
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(rowOf(entry)).not.toHaveAttribute('aria-expanded');
+  });
+
   it('shows what has no column on a labelled line of its own when expanded, every word of it', async () => {
     renderTable();
     const entry = entryNamed('Fixture Key With Many Attestation Roots');
@@ -215,7 +226,7 @@ describe('the MDS table: rows that expand', () => {
 
     const toggle = within(cellsOf(entry)[1]).getByRole('button', { name: 'Show all of Fixture Key With Many Attestation Roots' });
     await userEvent.click(toggle);
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
     expect(cn()).not.toHaveClass('sr-only');
     expect(cn()).not.toHaveClass('truncate');
     expect(cn()).not.toHaveAttribute('title');
@@ -233,7 +244,7 @@ describe('the MDS table: rows that expand', () => {
     expect(cellsOf(entry)[8]).not.toHaveClass('max-lg:sr-only');
 
     await userEvent.click(within(cellsOf(entry)[1]).getByRole('button', { name: /^Show less of/ }));
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('shows a long identifier whole when expanded', async () => {
@@ -333,7 +344,7 @@ describe('the MDS table: opening an entry', () => {
     expect(link).toHaveAttribute('href', `#mds/${entry.entryId}`);
     await userEvent.click(link);
     expect(onOpen).toHaveBeenCalledTimes(2);
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('expands a row, and collapses it, on a click anywhere in it but its controls', async () => {
@@ -341,15 +352,15 @@ describe('the MDS table: opening an entry', () => {
     renderTable(FIXTURE_ENTRIES, onOpen);
     const entry = entryNamed('Fixture U2F Key');
     await userEvent.click(cellsOf(entry)[4]);
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(cellsOf(entry)[9]);
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'false');
 
     // Its own button expands it once, not twice.
     await userEvent.click(within(cellsOf(entry)[1]).getByRole('button'));
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(within(cellsOf(entry)[5]).getByRole('button', { name: 'Copy key identifier' }));
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'true');
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -358,7 +369,7 @@ describe('the MDS table: opening an entry', () => {
     const entry = entryNamed('Fixture U2F Key');
     window.getSelection()!.selectAllChildren(cellsOf(entry)[4]);
     fireEvent.click(cellsOf(entry)[4]);
-    expect(rowOf(entry)).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'false');
     window.getSelection()!.removeAllRanges();
   });
 

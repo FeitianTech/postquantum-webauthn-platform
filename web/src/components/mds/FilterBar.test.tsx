@@ -109,6 +109,27 @@ describe('the MDS filters', () => {
     expect(within(filters()).getByText(/^Entries:/)).toHaveTextContent('Entries: 32 of 32 total');
   });
 
+  it('has the count announced whole, not its number alone', async () => {
+    await renderLoaded();
+    expect(count()).toHaveAttribute('aria-live', 'polite');
+    expect(count()).toHaveAttribute('aria-atomic', 'true');
+  });
+
+  it('gives the focus to the count, with no ring, once a Clear filters button has gone', async () => {
+    await renderLoaded();
+    const clear = (place: HTMLElement) => within(place).getByRole('button', { name: 'Clear filters' });
+    await userEvent.type(search('Search'), 'u2f');
+    await userEvent.click(clear(filters()));
+    expect(count()).toHaveFocus();
+    expect(count()).toHaveClass('outline-none');
+
+    await userEvent.type(search('Search'), 'nothing like this');
+    await screen.findByText('No authenticators match the selected filters.');
+    clear(screen.getByRole('table')).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(count()).toHaveFocus();
+  });
+
   it('combines filters, all of which must match', async () => {
     await renderLoaded();
     await userEvent.type(combobox('Protocol'), 'FIDO2');

@@ -11,11 +11,12 @@ const DOTS = {
   error: 'bg-danger',
 } as const;
 
-// The count, as status.js words it: "Entries: 12 of 517 total".
+// The count, as status.js words it: "Entries: 12 of 517 total". It takes the
+// focus once a Clear filters button has gone; it is no control, so it shows no ring.
 export function EntryCount({ shown, total }: { shown: number; total: number }) {
   const text = formatEntryCount(shown, total);
   return (
-    <p className="text-body text-ink-muted tabular-nums" aria-live="polite" data-mds-count="">
+    <p tabIndex={-1} className="text-body text-ink-muted tabular-nums outline-none" aria-live="polite" aria-atomic="true" data-mds-count="">
       Entries: <span className="font-semibold text-ink">{text.count}</span>
       {text.total ? ` ${text.total}` : null}
     </p>

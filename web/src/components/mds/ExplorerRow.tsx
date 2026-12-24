@@ -215,7 +215,6 @@ export const ExplorerRow = memo(function ExplorerRow({ entry, hidden, expanded, 
       role="row"
       hidden={hidden}
       data-entry-id={entry.entryId}
-      aria-expanded={expanded}
       onClick={onRowClick}
       className={cx(
         ROW_GRID,
@@ -232,7 +231,7 @@ export const ExplorerRow = memo(function ExplorerRow({ entry, hidden, expanded, 
         {entry.icon ? (
           <img src={entry.icon} alt={iconAltText(entry)} loading="lazy" decoding="async" className="size-7 object-contain" />
         ) : (
-          <span className="text-caption text-ink-faint">{NO_ICON_TEXT}</span>
+          <span className="text-caption text-ink-muted">{NO_ICON_TEXT}</span>
         )}
       </Cell>
       <Cell column={NAME} expanded={expanded} title={name || undefined}>

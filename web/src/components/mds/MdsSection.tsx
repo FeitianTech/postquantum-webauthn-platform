@@ -17,7 +17,7 @@ import { ListState } from './ListState';
 import { useExplorerView } from './useExplorerView';
 import { type Explorer, useMdsExplorer } from './useMdsExplorer';
 
-function listState(explorer: Explorer, view: ReturnType<typeof useExplorerView>) {
+function listState(explorer: Explorer, view: ReturnType<typeof useExplorerView>, onClear: () => void) {
   if (explorer.phase === 'failed' && !explorer.entries.length) {
     return (
       <ListState
@@ -40,7 +40,7 @@ function listState(explorer: Explorer, view: ReturnType<typeof useExplorerView>)
     return (
       <ListState
         action={
-          <Button variant="secondary" size="sm" onClick={view.clearFilters}>
+          <Button variant="secondary" size="sm" onClick={onClear}>
             Clear filters
           </Button>
         }
@@ -110,6 +110,11 @@ export function MdsSection({ active, route = CLOSED_ROUTE }: { active: boolean; 
   const { listRef, openEntryId, openEntry } = useEntryRouting(route);
   const manageRef = useRef<HTMLButtonElement>(null);
   const [managing, setManaging] = useState(false);
+  // The button pressed goes away with the filters: the focus goes to the count, the page staying where it is.
+  const clearFilters = () => {
+    view.clearFilters();
+    listRef.current!.querySelector<HTMLElement>('[data-mds-count]')!.focus({ preventScroll: true });
+  };
 
   return (
     <section
@@ -155,7 +160,7 @@ export function MdsSection({ active, route = CLOSED_ROUTE }: { active: boolean; 
           options={view.options}
           activeFilters={view.activeFilters}
           onChange={view.setFilter}
-          onClear={view.clearFilters}
+          onClear={clearFilters}
           shown={view.shown.size}
           total={explorer.entries.length}
           sort={view.sort}
@@ -172,7 +177,7 @@ export function MdsSection({ active, route = CLOSED_ROUTE }: { active: boolean; 
             expanded={view.expanded}
             onToggle={view.onToggle}
             onOpen={openEntry}
-            state={listState(explorer, view)}
+            state={listState(explorer, view, clearFilters)}
           />
         </div>
       </div>

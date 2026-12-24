@@ -17,6 +17,7 @@ const MANY_ROOTS = 'aaguid:f1d0f1d0-0000-4000-8000-000000000006';
 const section = (page: Page) => page.getByRole('tabpanel', { name: 'FIDO MDS Authenticators' });
 const rows = (page: Page) => section(page).locator('tbody tr[data-entry-id]:not([hidden])');
 const row = (page: Page, entryId: string) => section(page).locator(`tbody tr[data-entry-id="${entryId}"]`);
+const toggle = (entryRow: Locator) => entryRow.getByRole('button', { name: /^Show (all|less) of/ });
 const filter = (page: Page, name: string) => {
   const bar = section(page).getByRole('region', { name: 'Filters' });
   return bar.getByRole('combobox', { name, exact: true }).or(bar.getByRole('searchbox', { name, exact: true }));
@@ -109,7 +110,7 @@ test.describe('/#mds', () => {
     const collapsed = (await row(page, MANY_ROOTS).boundingBox())!.height;
 
     await row(page, MANY_ROOTS).getByRole('button', { name: /^Show all of/ }).click();
-    await expect(row(page, MANY_ROOTS)).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle(row(page, MANY_ROOTS))).toHaveAttribute('aria-expanded', 'true');
     expect((await row(page, MANY_ROOTS).boundingBox())!.height).toBeGreaterThan(collapsed * 4);
     await expect(cn.getByText('CN', { exact: true })).toBeVisible();
     const pills = cn.locator('span > span');
@@ -228,7 +229,7 @@ test.describe('/#mds', () => {
 
     // A click anywhere in the row but its controls expands it; its link opens the entry.
     await target.locator('td').nth(2).click();
-    await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle(target)).toHaveAttribute('aria-expanded', 'true');
     const top = (await target.boundingBox())!.y;
     expect(top).toBeGreaterThan(100);
     await target.getByRole('link', { name: /^Open entry/ }).click();
@@ -242,7 +243,7 @@ test.describe('/#mds', () => {
     await expect(section(page).locator(`[data-entry-link="${entryId}"]`)).toBeFocused();
     // The row is where it was in the window, still expanded.
     expect(Math.abs((await target.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
-    await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle(target)).toHaveAttribute('aria-expanded', 'true');
     await expect(filter(page, 'Search')).toHaveValue('Fixture');
     await expect(header(page, 'Name')).toHaveAttribute('aria-sort', 'ascending');
 
