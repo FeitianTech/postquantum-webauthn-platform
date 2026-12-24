@@ -182,8 +182,9 @@ def client_data(
     ceremony_type: str,
     origin: str = ORIGIN,
     cross_origin: bool = False,
+    top_origin: str | None = None,
 ) -> bytes:
-    """Serialise a clientDataJSON blob."""
+    """Serialise a clientDataJSON blob, with a ``topOrigin`` only when one is given."""
 
     return json.dumps(
         {
@@ -191,6 +192,7 @@ def client_data(
             "challenge": b64u(challenge),
             "origin": origin,
             "crossOrigin": cross_origin,
+            **({} if top_origin is None else {"topOrigin": top_origin}),
         },
         separators=(",", ":"),
     ).encode("utf-8")
@@ -245,6 +247,7 @@ def registration_payload(
     origin: str = ORIGIN,
     rp_id: str = RP_ID,
     cross_origin: bool = False,
+    top_origin: str | None = None,
     cose_key_bytes: bytes | None = None,
     counter: int = 0,
     attestation: str | Callable[[Authenticator, bytes, bytes], tuple[str, dict[str, Any]]] = "none",
@@ -264,7 +267,7 @@ def registration_payload(
 
     data = client_data(
         challenge=challenge, ceremony_type="webauthn.create", origin=origin,
-        cross_origin=cross_origin,
+        cross_origin=cross_origin, top_origin=top_origin,
     )
     auth_data = authenticator.authenticator_data(
         rp_id=rp_id, cose_key_bytes=cose_key_bytes, counter=counter, extra_flags=extra_flags, extensions=extensions
@@ -292,6 +295,8 @@ def assertion_payload(
     *,
     challenge: bytes,
     origin: str = ORIGIN,
+    cross_origin: bool = False,
+    top_origin: str | None = None,
     rp_id: str = RP_ID,
     counter: int = 1,
     valid_signature: bool = True,
@@ -306,7 +311,10 @@ def assertion_payload(
     flags); ``user_handle``, when given, is the response's userHandle.
     """
 
-    data = client_data(challenge=challenge, ceremony_type="webauthn.get", origin=origin)
+    data = client_data(
+        challenge=challenge, ceremony_type="webauthn.get", origin=origin,
+        cross_origin=cross_origin, top_origin=top_origin,
+    )
     auth_data = authenticator.authenticator_data(
         rp_id=rp_id, counter=counter, include_credential=False, extra_flags=extra_flags
     )
@@ -413,14 +421,13 @@ def authenticate_simple(
     client_sign_count: int | None = None,
     email: str | None = SIMPLE_EMAIL,
     backup_eligible: bool | None = None,
-    extra_flags: int = 0,
-    user_handle: bytes | None = None,
+    **payload: Any,
 ) -> Any:
     """Authenticate with ``authenticator`` through the Simple tab's routes; complete's answer.
 
     ``client_sign_count`` is the counter the browser's copy of the credential claims, and
-    ``backup_eligible`` the BE flag it kept from the registration; ``extra_flags`` and
-    ``user_handle`` are the assertion's (``assertion_payload``).
+    ``backup_eligible`` the BE flag it kept from the registration; ``payload`` goes to
+    ``assertion_payload``.
     """
 
     entry = authenticator.stored_credential_entry(backup_eligible=backup_eligible)
@@ -433,9 +440,7 @@ def authenticate_simple(
     return client.post(
         f"/api/authenticate/complete{query}",
         json=simple_complete_body(
-            assertion_payload(
-                authenticator, challenge=challenge, counter=counter, extra_flags=extra_flags, user_handle=user_handle
-            ),
+            assertion_payload(authenticator, challenge=challenge, counter=counter, **payload),
             [entry],
         ),
         headers={"Origin": ORIGIN},

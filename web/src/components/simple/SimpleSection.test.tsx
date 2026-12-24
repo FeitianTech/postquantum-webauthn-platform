@@ -179,7 +179,7 @@ describe('registering in the Simple tab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Registration failed: Registration verification failed.');
     const result = document.querySelector<HTMLElement>('[data-ceremony-result]')!;
     expect(
-      await within(result).findByText('The credential was created in a cross-origin frame, which this server does not accept'),
+      await within(result).findByText('The request came from a cross-origin frame, which this server does not accept'),
     ).toBeVisible();
     expect(result).toHaveAttribute('data-verdict', 'warning');
   });

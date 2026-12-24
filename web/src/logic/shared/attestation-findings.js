@@ -34,8 +34,8 @@ export const FINDING_SENTENCES = Object.freeze({
         zh: '客户端数据中的来源（origin）不是本服务器预期的来源',
     },
     cross_origin_not_allowed: {
-        en: 'The credential was created in a cross-origin frame, which this server does not accept',
-        zh: '凭据是在跨源（cross-origin）框架中创建的，本服务器不接受',
+        en: 'The request came from a cross-origin frame, which this server does not accept',
+        zh: '请求来自跨源（cross-origin）框架，本服务器不接受',
     },
     rp_id_hash_mismatch: {
         en: 'The authenticator data\'s RP ID hash is not the hash of this RP ID',

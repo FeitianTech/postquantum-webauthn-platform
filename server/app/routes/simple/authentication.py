@@ -1,8 +1,8 @@
 """The Simple tab's authentication: begin issues the options and keeps the ceremony's
-state in the session; complete verifies the assertion, checks its backup flags
-(``assertion_checks``: BS without BE is refused, a BE that is not the registration's is
-its warning), then its user handle and its signature counter against the server's record
-(``stored_sign_count``)."""
+state in the session; complete verifies the assertion, checks its client data's origin and
+frame and its backup flags (``assertion_checks``: BS without BE is refused, a BE that is
+not the registration's is its warning), then its user handle and its signature counter
+against the server's record (``stored_sign_count``)."""
 from __future__ import annotations
 
 import hashlib
@@ -245,6 +245,19 @@ def _refused_assertion(authenticated_id: str, message: str, errors: list[str]) -
     )
 
 
+def _client_data_refusal(response: Any, authenticated_id: str) -> Any:
+    """The 400 refusing an assertion for its client data's origin or frame, or None."""
+
+    errors = assertion_checks.client_data_findings(response)
+    if not errors:
+        return None
+    return _refused_assertion(
+        authenticated_id,
+        "The client data's origin or frame is not one this server accepts, so authentication was rejected.",
+        errors,
+    )
+
+
 @bp.route("/api/authenticate/complete", methods=["POST"])
 def authenticate_complete():
     # The browser's own JSON of the assertion, and the credentials begin was sent.
@@ -300,6 +313,9 @@ def authenticate_complete():
             400,
         )
 
+    refused = _client_data_refusal(response, encode_base64url(authenticated_id_bytes))
+    if refused is not None:
+        return refused
     backup_errors, warnings = _backup_findings(auth_data, session_credentials, authenticated_id_bytes)
     if backup_errors:
         return _refused_assertion(

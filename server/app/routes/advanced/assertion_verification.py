@@ -129,17 +129,19 @@ def _result_algorithm(auth_result: Any) -> Any:
         return None
 
 
-def _assertion_findings(parts: assertion_checks.AssertionParts, selected_record: Any) -> dict[str, Any]:
+def _assertion_findings(response: Any, parts: assertion_checks.AssertionParts, selected_record: Any) -> dict[str, Any]:
     """What the assertion's checks found, as the answer reports them: ``userHandleStatus``
     against the saved record's user handle, and ``assertionErrors`` and ``warnings``, each
     only when there are any. The Advanced tab refuses none of them."""
 
     record = selected_record if isinstance(selected_record, Mapping) else {}
-    errors, warnings = (
+    errors = assertion_checks.client_data_findings(response)
+    backup_errors, warnings = (
         assertion_checks.backup_findings(parts.auth_data, record.get("backupEligible"))
         if parts.auth_data is not None
         else ([], [])
     )
+    errors.extend(backup_errors)
     user_handle_status = assertion_checks.user_handle_status(parts.user_handle, record.get("userHandle"))
     errors.extend(assertion_checks.user_handle_findings(user_handle_status))
     reported: dict[str, Any] = {"userHandleStatus": user_handle_status}
@@ -190,7 +192,7 @@ def _verified_payload(
         response_payload["signCountStatus"] = sign_count_status(
             stored_sign_count, sign_count_value
         )
-    response_payload.update(_assertion_findings(parts, selected_record))
+    response_payload.update(_assertion_findings(response, parts, selected_record))
     return response_payload
 
 

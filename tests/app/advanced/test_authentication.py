@@ -214,6 +214,25 @@ def test_a_verified_assertion_reports_what_its_backup_flags_say_and_refuses_noth
     assert {key: body[key] for key in ("assertionErrors", "warnings") if key in body} == reported
 
 
+def test_a_verified_assertion_reports_what_its_client_data_says_and_refuses_nothing():
+    authenticator = Authenticator()
+    credentials = [authenticator.stored_credential_entry()]
+    client = entry_app().test_client()
+    begin(client, credentials)
+    assertion = assertion_payload(
+        authenticator, challenge=CHALLENGE, origin="http://localhost/evil", top_origin="https://evil.example", extra_flags=FLAG_BS
+    )
+    # fido2 passes over stray characters: what it verified is what is reported on.
+    assertion["response"]["clientDataJSON"] += "!!!!"
+
+    response = complete(client, credentials, assertion)
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert (body["status"], body["verified"]) == ("OK", True)
+    assert body["assertionErrors"] == ["origin_mismatch", "cross_origin_not_allowed", "backup_state_without_eligibility"]
+
+
 @pytest.mark.parametrize(
     ("kept", "returned", "status", "errors"),
     [
@@ -468,7 +487,7 @@ def test_advanced_authenticate_complete_forwards_hash_algorithm_override(monkeyp
                     "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__storedCredentials": [{}],
-                "__assertion_response": {"rawId": encoded_id, "response": {}},
+                "__assertion_response": assertion_payload(Authenticator(credential_id=credential_id), challenge=CHALLENGE),
             },
         )
 
@@ -518,7 +537,7 @@ def test_advanced_authenticate_complete_defaults_hash_algorithm_when_override_in
                     "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_id}}],
                 },
                 "__storedCredentials": [{}],
-                "__assertion_response": {"rawId": encoded_id, "response": {}},
+                "__assertion_response": assertion_payload(Authenticator(credential_id=credential_id), challenge=CHALLENGE),
             },
         )
 
@@ -837,7 +856,7 @@ def test_advanced_authenticate_complete_accepts_storedcredentials_without_dunder
                     "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_credential_id}}],
                 },
                 "storedCredentials": [_stored_credential_entry(credential_id)],
-                "__assertion_response": {"rawId": encoded_credential_id, "response": {}},
+                "__assertion_response": assertion_payload(Authenticator(credential_id=credential_id), challenge=CHALLENGE),
             },
         )
 
@@ -872,7 +891,7 @@ def test_advanced_authenticate_complete_accepts_credentials_fallback_field(monke
                     "allowCredentials": [{"type": "public-key", "id": {"$base64url": encoded_credential_id}}],
                 },
                 "credentials": [_stored_credential_entry(credential_id)],
-                "__assertion_response": {"rawId": encoded_credential_id, "response": {}},
+                "__assertion_response": assertion_payload(Authenticator(credential_id=credential_id), challenge=CHALLENGE),
             },
         )
 

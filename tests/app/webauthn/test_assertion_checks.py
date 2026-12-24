@@ -80,3 +80,28 @@ def test_a_user_handle_is_compared_when_the_assertion_and_the_record_both_have_o
 def test_only_a_user_handle_that_is_not_the_credentials_is_a_finding():
     assert assertion_checks.user_handle_findings("mismatch") == ["user_handle_mismatch"]
     assert [assertion_checks.user_handle_findings(status) for status in ("match", "absent", "not-compared")] == [[], [], []]
+
+
+@pytest.mark.parametrize(
+    ("origin", "errors"),
+    [
+        ("https://webauthndev.com", []),
+        ("https://webauthndev.com:8443", []),
+        ("http://localhost", []),
+        ("http://app.localhost:3000", []),
+        ("https://xn--bcher-kva.example", []),
+        ("http://[::1]:8000", []),
+        ("http://localhost/", ["origin_mismatch"]),
+        ("http://localhost/evil", ["origin_mismatch"]),
+        ("HTTP://localhost", ["origin_mismatch"]),
+        ("http://LOCALHOST", ["origin_mismatch"]),
+        ("http://localhost:80", ["origin_mismatch"]),
+        ("https://localhost:443", ["origin_mismatch"]),
+        # No port: fido2 reads the host alone.
+        ("http://localhost:99999", ["origin_mismatch"]),
+    ],
+)
+def test_an_origin_not_written_as_a_browser_writes_one_is_a_finding(origin, errors):
+    response = assertion_payload(Authenticator(), challenge=b"\x01" * 32, origin=origin)
+
+    assert assertion_checks.client_data_findings(response) == errors

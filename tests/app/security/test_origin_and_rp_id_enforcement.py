@@ -19,6 +19,7 @@ from .ceremony_helpers import (
     RP_ID,
     Authenticator,
     assertion_payload,
+    authenticate_simple,
     registration_payload,
     simple_complete_body,
     unb64u,
@@ -140,6 +141,17 @@ def test_expected_origin_is_not_taken_from_the_request_origin_header(simple_stor
     assert body.get("status") != "OK"
     assert "origin_mismatch" in body.get("attestationErrors", [])
     assert simple_storage == {}
+
+
+def test_a_sign_in_from_an_origin_the_rp_id_is_not_for_is_refused_without_an_allowlist(simple_storage):
+    """Only fido2's RP ID rule stops it: a sign-in's origin is compared with no expected one."""
+
+    client = entry_app().test_client()
+
+    response = authenticate_simple(client, Authenticator(), counter=1, origin="http://evil.example")
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Invalid origin in CollectedClientData."
 
 
 def test_simple_flow_never_takes_rp_id_from_the_request_body(simple_storage):

@@ -431,6 +431,34 @@ def test_a_sign_in_backed_up_without_backup_eligibility_is_refused_before_its_co
 
 
 @pytest.mark.parametrize(
+    ("client_data", "errors"),
+    [
+        ({"cross_origin": True}, ["cross_origin_not_allowed"]),
+        ({"top_origin": "https://evil.example"}, ["cross_origin_not_allowed"]),
+        ({"origin": "http://localhost/evil"}, ["origin_mismatch"]),
+        ({"origin": "http://localhost/", "cross_origin": True}, ["origin_mismatch", "cross_origin_not_allowed"]),
+    ],
+)
+def test_a_sign_in_whose_client_data_no_page_of_the_site_has_is_refused_before_its_counter_is_kept(
+    credential_store, client_data, errors
+):
+    client = entry_app().test_client()
+    authenticator = Authenticator()
+    register_simple(client, authenticator, counter=1)
+
+    refused = authenticate_simple(client, authenticator, counter=5, **client_data)
+    accepted = authenticate_simple(client, authenticator, counter=2)
+
+    assert refused.status_code == 400
+    assert refused.get_json() == {
+        "error": "The client data's origin or frame is not one this server accepts, so authentication was rejected.",
+        "failedCredentialId": b64u(authenticator.credential_id),
+        "assertionErrors": errors,
+    }
+    assert (accepted.status_code, accepted.get_json()["signCountStatus"]) == (200, "ok")
+
+
+@pytest.mark.parametrize(
     ("backup_eligible", "flags", "warnings"),
     [
         (True, FLAG_BE | FLAG_BS, None),

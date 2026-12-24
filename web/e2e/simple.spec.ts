@@ -230,7 +230,7 @@ test.describe('/#simple', () => {
     const panel = section(page).locator('[data-ceremony-result]');
     await expect(panel).toHaveAttribute('data-verdict', 'warning');
     await expect(panel.locator('[data-finding="cross_origin_not_allowed"] [lang="en"]')).toHaveText(
-      'The credential was created in a cross-origin frame, which this server does not accept',
+      'The request came from a cross-origin frame, which this server does not accept',
     );
     await expect(panel.locator('[data-finding="cross_origin_not_allowed"]')).toContainText('Error');
     await expect(rows(page)).toHaveCount(0);

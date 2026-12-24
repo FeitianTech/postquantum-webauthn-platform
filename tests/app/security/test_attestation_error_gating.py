@@ -108,6 +108,16 @@ def test_a_simple_refusal_lists_only_the_integrity_errors(simple_storage):
     assert simple_storage == {}
 
 
+def test_a_registration_with_a_top_origin_alone_is_a_cross_origin_one(simple_storage):
+    """Browsers write ``topOrigin`` only beside ``crossOrigin: true``; Level 3 has each checked by itself."""
+
+    response = complete_simple_registration(entry_app().test_client(), Authenticator(), top_origin="https://evil.example")
+
+    assert response.status_code == 400
+    assert response.get_json()["attestationErrors"] == ["cross_origin_not_allowed"]
+    assert simple_storage == {}
+
+
 def test_a_simple_registration_whose_attestation_signature_does_not_verify_is_refused(simple_storage):
     """fido2 does not verify the attestation statement here: the statement check is what refuses it."""
 

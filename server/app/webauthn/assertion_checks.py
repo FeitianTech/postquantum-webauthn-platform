@@ -1,19 +1,20 @@
 """What an assertion says beside what its credential's registration kept (WebAuthn L3
 section 7.2), read one way for both tabs: its authenticator data and userHandle
-(``assertion_parts``), its backup flags (``backup_findings``), and whether its userHandle
-is the one the credential was registered with (``user_handle_status``,
-``user_handle_findings``). What a finding does -- refuse the sign-in, or report it -- is
-each tab's to say."""
+(``assertion_parts``), its client data's origin and frame (``client_data_findings``), its
+backup flags (``backup_findings``), and whether its userHandle is the one the credential
+was registered with (``user_handle_status``, ``user_handle_findings``). What a finding
+does -- refuse the sign-in, or report it -- is each tab's to say."""
 from __future__ import annotations
 
 import hmac
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-from fido2.webauthn import AuthenticatorData
+from fido2.webauthn import AuthenticationResponse, AuthenticatorData
 
+from ..config import origins
 from . import client_binary
-from .attestation import error_codes
+from .attestation import error_codes, response_checks
 
 USER_HANDLE_MATCH = "match"
 USER_HANDLE_MISMATCH = "mismatch"
@@ -44,6 +45,26 @@ def assertion_parts(response: Any) -> AssertionParts:
     except Exception:
         auth_data = None
     return AssertionParts(auth_data, client_binary.decode_base64url_bytes(inner.get("userHandle")) or None)
+
+
+def client_data_findings(response: Any) -> list[str]:
+    """The errors of the client data of an assertion fido2 verified, read as fido2 read it.
+
+    fido2 has checked the origin's host; a browser also writes an origin in one form only,
+    its normal one. The frame is the registration's check (``response_checks.crosses_origins``).
+    """
+
+    client_data = AuthenticationResponse.from_dict(response).response.client_data
+    errors: list[str] = []
+    try:
+        normal_origin = origins.normalise_origin(client_data.origin)
+    except ValueError:  # a port past 65535
+        normal_origin = None
+    if client_data.origin != normal_origin:
+        errors.append("origin_mismatch")
+    if response_checks.crosses_origins(client_data):
+        errors.append("cross_origin_not_allowed")
+    return errors
 
 
 def backup_findings(auth_data: AuthenticatorData, registered_backup_eligible: Any) -> tuple[list[str], list[str]]:

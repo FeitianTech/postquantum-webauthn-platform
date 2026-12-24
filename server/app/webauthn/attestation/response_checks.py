@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,6 +14,13 @@ from . import error_codes, public_key_checks, request_expectations
 
 # The longest credential ID a relying party registers (WebAuthn L3 section 7.1).
 MAX_CREDENTIAL_ID_BYTES = 1023
+
+
+def crosses_origins(client_data: CollectedClientData) -> bool:
+    """Whether client data says its page was in a cross-origin frame: ``crossOrigin`` true, or a
+    ``topOrigin``, which fido2 does not read. No page of this site is framed (``frame-ancestors``)."""
+
+    return bool(client_data.cross_origin) or json.loads(client_data).get("topOrigin") is not None
 
 
 def populate_client_data_results(
@@ -48,7 +56,7 @@ def populate_client_data_results(
         "expected_origin": expected_origin_normalized,
         "origin_valid": origin_matches,
         "cross_origin": bool(client_data.cross_origin),
-        "cross_origin_ok": not bool(client_data.cross_origin),
+        "cross_origin_ok": not crosses_origins(client_data),
     }
 
     if not results["client_data"]["type_valid"]:
@@ -57,7 +65,7 @@ def populate_client_data_results(
         results["errors"].append("challenge_mismatch")
     if expected_origin_normalized and not origin_matches:
         results["errors"].append("origin_mismatch")
-    if bool(client_data.cross_origin):
+    if not results["client_data"]["cross_origin_ok"]:
         results["errors"].append("cross_origin_not_allowed")
 
     return expected_origin_normalized

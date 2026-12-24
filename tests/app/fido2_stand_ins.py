@@ -48,7 +48,11 @@ class AuthData:
         return b"auth-data"
 
 
-class ClientData:
+class ClientData(bytes):
+    def __new__(cls, **_members: Any):
+        # The JSON the checks read a topOrigin from: it has none.
+        return super().__new__(cls, b"{}")
+
     def __init__(
         self,
         *,
@@ -62,9 +66,6 @@ class ClientData:
         self.origin = origin
         self.cross_origin = cross_origin
         self.hash = hashlib.sha256(b"client-data").digest()
-
-    def __bytes__(self) -> bytes:
-        return b"client-data-json"
 
 
 def attestation_object(*, fmt: str = "none", att_stmt: Any = None, auth_data: Any = None) -> SimpleNamespace:
