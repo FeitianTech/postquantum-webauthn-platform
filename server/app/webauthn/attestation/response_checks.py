@@ -11,6 +11,9 @@ from fido2.webauthn import AuthenticatorData, CollectedClientData
 from ... import encoding
 from . import error_codes, public_key_checks, request_expectations
 
+# The longest credential ID a relying party registers (WebAuthn L3 section 7.1).
+MAX_CREDENTIAL_ID_BYTES = 1023
+
 
 def populate_client_data_results(
     results: dict[str, Any],
@@ -162,6 +165,8 @@ def populate_authenticator_data_results(
     allowed_algorithms = request_expectations.collect_allowed_algorithms(public_key_options)
     credential = _credential_facts(results, getattr(auth_data_obj, "credential_data", None))
     algorithm = credential["algorithm"]
+    if (credential["credential_id_length"] or 0) > MAX_CREDENTIAL_ID_BYTES:
+        results["errors"].append("credential_id_too_long")
 
     algorithm_allowed = True
     if allowed_algorithms:

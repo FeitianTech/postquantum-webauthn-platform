@@ -5,10 +5,17 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from fido2.attestation import Attestation, UnsupportedType
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fido2.attestation import Attestation, InvalidData, UnsupportedType
 
 from ...mds import verifier as mds_verifier
 from . import classical, error_codes, trust
+from .constants import AAGUID_EXTENSION_OID
+
+# The longest RSA modulus OpenSSL verifies with. fido2 writes an RSA key's numbers in time
+# quadratic in their length: seconds for one that fills a certificate.
+MAX_RSA_MODULUS_BITS = 16384
 
 
 def format_name(fmt: Any) -> str:
@@ -18,38 +25,79 @@ def format_name(fmt: Any) -> str:
     return fmt if isinstance(fmt, str) else f"({type(fmt).__name__})"
 
 
+def _is_certified(public_key: Any, certificate: x509.Certificate) -> bool:
+    """Whether ``certificate`` is for the credential's ``public_key``, a fido2 ``CoseKey``."""
+
+    certified = certificate.public_key()
+    if isinstance(certified, rsa.RSAPublicKey) and certified.key_size > MAX_RSA_MODULUS_BITS:
+        return False
+    try:
+        return public_key.from_cryptography_key(certified) == public_key
+    except (AssertionError, NotImplementedError):  # a key of another type, or of an algorithm fido2 does not know
+        return False
+
+
+def _check_steps_fido2_omits(fmt: str, statement: Mapping[str, Any], auth_data: Any) -> None:
+    """The steps of WebAuthn L3 section 8 that fido2 2.2.1 leaves out, for a statement it has verified.
+
+    A step that does not hold raises fido2's ``InvalidData``, as fido2's own steps do.
+    """
+
+    credential = auth_data.credential_data
+    x5c = statement.get("x5c")
+    if "x5c" in statement and not (isinstance(x5c, list) and x5c):
+        # fido2 takes an empty one for a self attestation, and a map with the key 0 for a list.
+        raise InvalidData("x5c is not a list that holds a certificate")
+    if fmt == "tpm":
+        if statement.get("ver") != "2.0":
+            raise InvalidData('ver is not "2.0"')
+        # The one encoding of the credential's AAGUID, so an extension that reads as none is no match either.
+        aaguid = b"\x04\x10" + credential.aaguid
+        for extension in x509.load_der_x509_certificate(x5c[0]).extensions:
+            if extension.oid == AAGUID_EXTENSION_OID and extension.value.value != aaguid:
+                raise InvalidData("AAGUID in Authenticator data does not match attestation certificate!")
+    elif fmt == "apple":
+        if not _is_certified(credential.public_key, x509.load_der_x509_certificate(x5c[0])):
+            raise InvalidData("The certificate's public key is not the credential's")
+    elif fmt == "fido-u2f":
+        if len(x5c) != 1:
+            raise InvalidData("x5c does not hold exactly one certificate")
+        key = credential.public_key
+        if key.get(-1) != 1 or (len(key[-2]), len(key[-3])) != (32, 32):
+            raise InvalidData("The credential's key is not a P-256 key with 32-byte coordinates")
+
+
 def resolve_signature_validation(
     attestation_object: Any,
     client_data_hash: bytes,
 ) -> dict[str, Any]:
+    # As written: a format's name is case-sensitive (L3 section 7.1).
     fmt = format_name(attestation_object.fmt)
-    attestation_format_value = fmt.lower()
     attestation_result = None
     attestation_errors: list[str] = []
+    signature_valid: bool | None = None
 
-    if attestation_format_value == "none":
-        signature_valid = None
-    else:
-        try:
-            attestation_cls = Attestation.for_type(fmt)
-            attestation_instance = attestation_cls()
-            attestation_result = attestation_instance.verify(
-                attestation_object.att_stmt,
-                attestation_object.auth_data,
-                client_data_hash,
-            )
+    try:
+        verified = Attestation.for_type(fmt)().verify(
+            attestation_object.att_stmt,
+            attestation_object.auth_data,
+            client_data_hash,
+        )
+        # "none" holds nothing to verify but that it is empty, which fido2 checks.
+        if fmt != "none":
+            _check_steps_fido2_omits(fmt, attestation_object.att_stmt, attestation_object.auth_data)
+            attestation_result = verified
             signature_valid = True
-        except UnsupportedType as exc:
-            # A format fido2 cannot verify (compound, or one it does not know): its
-            # signature was not checked, so it is neither valid nor invalid.
-            attestation_errors.append(error_codes.statement_error(exc))
-            signature_valid = None
-        except Exception as exc:
-            attestation_errors.append(error_codes.statement_error(exc))
-            signature_valid = False
+    except UnsupportedType as exc:
+        # A format fido2 cannot verify (compound, or one it does not know): its
+        # signature was not checked, so it is neither valid nor invalid.
+        attestation_errors.append(error_codes.statement_error(exc))
+    except Exception as exc:
+        attestation_errors.append(error_codes.statement_error(exc))
+        signature_valid = None if fmt == "none" else False
 
     return {
-        "attestation_format_value": attestation_format_value,
+        "attestation_format_value": fmt,
         "signature_valid": signature_valid,
         "attestation_result": attestation_result,
         "attestation_errors": attestation_errors,

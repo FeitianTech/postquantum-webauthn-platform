@@ -374,17 +374,19 @@ def certificate(
     ecdsa_deterministic: bool | None = None,
     not_before: datetime.datetime = NOT_BEFORE,
     not_after: datetime.datetime = NOT_AFTER,
+    subject: x509.Name | None = None,
 ) -> bytes:
     """A certificate for ``public_key``, signed by the fixed Ed25519 CA unless told otherwise.
 
     ``algorithm`` (the hash), ``rsa_padding`` and ``ecdsa_deterministic`` go to
     cryptography's ``sign`` for an RSA or EC signing key; an EC signature is only
-    byte-stable with ``ecdsa_deterministic=True``.
+    byte-stable with ``ecdsa_deterministic=True``. ``subject`` replaces the name
+    made of ``common_name``.
     """
 
     builder = (
         x509.CertificateBuilder()
-        .subject_name(_name(common_name))
+        .subject_name(_name(common_name) if subject is None else subject)
         .issuer_name(issuer)
         .public_key(public_key)
         .serial_number(serial)

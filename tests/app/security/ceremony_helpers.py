@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import cbor2
@@ -247,7 +247,7 @@ def registration_payload(
     cross_origin: bool = False,
     cose_key_bytes: bytes | None = None,
     counter: int = 0,
-    attestation: str = "none",
+    attestation: str | Callable[[Authenticator, bytes, bytes], tuple[str, dict[str, Any]]] = "none",
     attestation_key: ec.EllipticCurvePrivateKey | None = None,
     x5c: Sequence[bytes] = (),
     extra_flags: int = 0,
@@ -255,10 +255,11 @@ def registration_payload(
 ) -> dict[str, Any]:
     """Build a complete, genuinely-signed registration response.
 
-    ``attestation`` is ``none`` or ``packed`` (``packed_statement``, with
-    ``attestation_key`` and ``x5c``); ``extra_flags`` are authData flag bits
-    set beside UP, UV and AT (the backup flags); ``extensions`` the
-    authenticator's extension outputs.
+    ``attestation`` is ``none``, ``packed`` (``packed_statement``, with
+    ``attestation_key`` and ``x5c``) or what builds a format and its statement
+    from the authenticator, authData and SHA-256(clientDataJSON);
+    ``extra_flags`` are authData flag bits set beside UP, UV and AT (the backup
+    flags); ``extensions`` the authenticator's extension outputs.
     """
 
     data = client_data(
@@ -268,11 +269,12 @@ def registration_payload(
     auth_data = authenticator.authenticator_data(
         rp_id=rp_id, cose_key_bytes=cose_key_bytes, counter=counter, extra_flags=extra_flags, extensions=extensions
     )
+    client_data_hash = hashlib.sha256(data).digest()
     statement: dict[str, Any] = {}
     if attestation == "packed":
-        statement = packed_statement(
-            authenticator, auth_data + hashlib.sha256(data).digest(), attestation_key=attestation_key, x5c=x5c
-        )
+        statement = packed_statement(authenticator, auth_data + client_data_hash, attestation_key=attestation_key, x5c=x5c)
+    elif callable(attestation):
+        attestation, statement = attestation(authenticator, auth_data, client_data_hash)
     return {
         "id": b64u(authenticator.credential_id),
         "rawId": b64u(authenticator.credential_id),

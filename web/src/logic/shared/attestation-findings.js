@@ -61,6 +61,10 @@ export const FINDING_SENTENCES = Object.freeze({
         en: 'The credential\'s backup eligibility (BE) is not what it was at registration',
         zh: '凭据的备份资格（BE）与注册时不同',
     },
+    credential_id_too_long: {
+        en: 'The credential ID is longer than 1,023 bytes',
+        zh: '凭据 ID 超过 1,023 字节',
+    },
     algorithm_not_allowed: {
         en: 'The credential\'s algorithm is not one the request offered (pubKeyCredParams)',
         zh: '凭据的算法不在请求提供的算法（pubKeyCredParams）之中',
