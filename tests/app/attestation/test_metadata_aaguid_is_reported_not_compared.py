@@ -3,9 +3,9 @@
 ``aaguid_match`` is WebAuthn L3 section 8.2.1's check: the id-fido-gen-ce-aaguid
 extension of the attestation certificate against authData's AAGUID. The
 metadata entry adds nothing to compare: it was looked up by the credential's
-AAGUID whenever the credential has one, and by certificate chain only when it
-has none (fido-u2f's is zero by definition) -- where a comparison would flag
-every legitimate registration.
+AAGUID whenever the attestation gives one, and by certificate chain only when it
+gives none (a zero one, or a fido-u2f's) -- where a comparison would flag every
+legitimate registration.
 """
 from __future__ import annotations
 

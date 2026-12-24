@@ -1,6 +1,7 @@
 {
   "about": "Every code the attestation and assertion checks report (server/app/webauthn/attestation, server/app/webauthn/assertion_checks.py). A finding is one of these, or one and its reason after \": \". The server's tests hold the codes the checks write to this list (tests/app/tooling/test_attestation_finding_codes.py), and the page's tests hold its table of sentences to it (web/src/logic/shared/attestation-findings.js): a sentence for each code, none for another.",
   "codes": [
+    "aaguid_not_signed",
     "algorithm_not_allowed",
     "algorithm_not_in_metadata",
     "attestation_error",

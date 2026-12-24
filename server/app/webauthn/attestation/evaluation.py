@@ -20,6 +20,7 @@ from cryptography import x509
 from fido2.attestation import Attestation, AttestationResult, UnsupportedType
 from fido2.mds3 import MdsAttestationVerifier, filter_attestation_key_compromised
 
+from . import aaguid as attestation_aaguid
 from . import error_codes
 from .chain import check_issuers, verify_certificate_chain
 
@@ -106,16 +107,18 @@ def certificates_below(trust_path: Sequence[bytes], root: bytes | None) -> list[
     return path[: path.index(root)] if root in path else path
 
 
-def _find_root(verifier: MdsAttestationVerifier, result: AttestationResult, auth_data: Any, lookup: _Lookup) -> None:
+def _find_root(
+    verifier: MdsAttestationVerifier, result: AttestationResult, attestation_object: Any, lookup: _Lookup
+) -> None:
     """Fill ``lookup`` with the authenticator's metadata entry and the root of it the trust path ends in.
 
     The entry is looked up by AAGUID, or by the trust path's key identifiers when
-    the authenticator has none. It is kept only once a root is chosen; the source
+    the attestation gives none. It is kept only once a root is chosen; the source
     is recorded as soon as an entry is found.
     """
 
     trust_path = list(result.trust_path or [])
-    aaguid = auth_data.credential_data.aaguid
+    aaguid = attestation_aaguid.given_aaguid(attestation_object.fmt, attestation_object.auth_data.credential_data.aaguid)
     if aaguid:
         entry = verifier.find_entry_by_aaguid(aaguid)
         lookup.source = "aaguid" if entry is not None else None
@@ -158,7 +161,7 @@ def evaluate_attestation(
 
     lookup = _Lookup()
     try:
-        _find_root(verifier, result, attestation_object.auth_data, lookup)
+        _find_root(verifier, result, attestation_object, lookup)
     except Exception as exc:
         errors.append(error_codes.with_reason("metadata_lookup_failed", exc))
         return MdsEvaluation(TrustPathEvaluation(result, None, False, errors), None, lookup.source)

@@ -139,6 +139,10 @@ describe('computeCredentialAaguidMatchStatus', () => {
     expect(computeCredentialAaguidMatchStatus(advancedPacked())).toBe(true);
   });
 
+  it('has no answer for a U2F attestation, which does not sign the AAGUID', () => {
+    expect(computeCredentialAaguidMatchStatus({ ...packedX5c(), attestationFormat: 'fido-u2f' })).toBeNull();
+  });
+
   it('has no answer when the summary recorded no verdict', () => {
     expect(computeCredentialAaguidMatchStatus(noneAttestation())).toBeNull();
   });

@@ -65,6 +65,10 @@ export const FINDING_SENTENCES = Object.freeze({
         en: 'The credential ID is longer than 1,023 bytes',
         zh: '凭据 ID 超过 1,023 字节',
     },
+    aaguid_not_signed: {
+        en: 'The AAGUID is not zero, and a U2F attestation does not vouch for it',
+        zh: 'AAGUID 不为零，而 U2F 证明不为其担保',
+    },
     algorithm_not_allowed: {
         en: 'The credential\'s algorithm is not one the request offered (pubKeyCredParams)',
         zh: '凭据的算法不在请求提供的算法（pubKeyCredParams）之中',

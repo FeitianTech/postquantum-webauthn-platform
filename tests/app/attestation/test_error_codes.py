@@ -69,6 +69,7 @@ def test_the_simple_tab_refuses_on_these_errors_alone():
 @pytest.mark.parametrize(
     "finding",
     [
+        "aaguid_not_signed",
         "trust_path_missing",
         "certificate_chain_invalid",
         "certificate_chain_unreadable: error parsing asn1 value",

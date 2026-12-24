@@ -52,6 +52,13 @@ def normalize_aaguid_string(value: Any) -> str | None:
     return None
 
 
+def given_aaguid(fmt: Any, aaguid: bytes) -> bytes:
+    """``aaguid`` as an attestation of format ``fmt`` gives it: a fido-u2f one gives none (``b""``),
+    since its signature does not cover the AAGUID (L3 section 8.6)."""
+
+    return b"" if fmt == "fido-u2f" else aaguid
+
+
 def augment_aaguid_fields(container: MutableMapping[str, Any]) -> None:
     if not isinstance(container, MutableMapping):
         return

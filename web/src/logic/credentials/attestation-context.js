@@ -107,7 +107,8 @@ export function normaliseAttestationResultValue(value) {
 }
 
 export function computeCredentialAaguidMatchStatus(cred, options = {}) {
-    if (!cred || typeof cred !== 'object') {
+    // A U2F attestation does not sign the AAGUID, so there is none to compare.
+    if (!cred || typeof cred !== 'object' || cred.attestationFormat === 'fido-u2f') {
         return null;
     }
 
@@ -185,7 +186,6 @@ export function deriveCredentialStatusIndicators(cred) {
     const authDataAaguidHex = aaguidHex(deriveAaguidFromCredentialData(cred));
 
     const aaguidStatus = computeCredentialAaguidMatchStatus(cred, {
-        certificateEntries,
         certificateAaguidHex,
         authDataAaguidHex,
         attestationContext,

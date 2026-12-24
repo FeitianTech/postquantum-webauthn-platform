@@ -87,11 +87,11 @@ def _metadata_entry_facts(metadata_entry: Any, algorithm: Any) -> dict[str, Any]
         listed_algorithms = _listed_algorithms(authenticator_info.get("algorithms"))
         if listed_algorithms:
             metadata_algorithm_supported = algorithm in listed_algorithms
-    # Reported, not compared with the credential's AAGUID: every entry here
-    # was looked up by that AAGUID (fido2's ca_lookup whenever there is one,
-    # the PQC path and the fallback above), so they cannot differ. The one
-    # other lookup, by certificate chain, runs only for a credential with no
-    # AAGUID -- fido-u2f's is zero by definition -- where they always would.
+    # Reported, not compared with the credential's AAGUID: an entry here was
+    # looked up by that AAGUID whenever the attestation gives one, so they
+    # cannot differ. The one other lookup, by certificate chain, runs only when
+    # it gives none (a zero one, or a fido-u2f's: ``aaguid.given_aaguid``),
+    # where they always would.
     entry_aaguid = getattr(metadata_entry, "aaguid", None)
     if entry_aaguid is not None:
         # A fido2 Aaguid: its text is its hex, dashed.

@@ -8,6 +8,7 @@ from typing import Any
 
 from fido2.webauthn import AuthenticatorData, RegistrationResponse
 
+from . import aaguid as attestation_aaguid
 from . import (
     error_codes,
     metadata_checks,
@@ -84,6 +85,11 @@ def perform_attestation_checks(
         public_key_options=public_key_options,
     )
 
+    credential_aaguid = auth_ctx["credential_aaguid_bytes"]
+    given_aaguid = attestation_aaguid.given_aaguid(attestation_object.fmt, credential_aaguid)
+    if any(credential_aaguid) and not given_aaguid:
+        results["warnings"].append("aaguid_not_signed")
+
     client_data_hash = client_data.hash
     results["hash_binding"] = response_checks.hash_binding(auth_data_obj, client_data_hash)
 
@@ -104,7 +110,7 @@ def perform_attestation_checks(
         metadata_entry=root_ctx["metadata_entry"],
         metadata_lookup_source=root_ctx["metadata_lookup_source"],
         verifier=root_ctx["verifier"],
-        credential_aaguid_bytes=auth_ctx["credential_aaguid_bytes"],
+        credential_aaguid_bytes=given_aaguid,
         certificate_aaguid_bytes=root_ctx["certificate_aaguid_bytes"],
         root_check_details=root_ctx["root_check_details"],
         root_valid=root_ctx["root_valid"],
