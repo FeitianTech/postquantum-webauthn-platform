@@ -8,6 +8,8 @@ a client's JSON (optional, lists, mappings, nested classes), the way fido2 follo
 and inside the bytes fido2 parses further: the client data's challenge, the attestation
 object's ``authData``, and an android-safetynet statement's nonce and certificates, which
 the attestation checks have fido2 read. Each is decoded once more here, as fido2 decodes it.
+JSON nested too deep to read here is refused too: Python's limit counts from where the call
+stands, and fido2's own call may still read it.
 
 A boolean is an integer to Python, but ``bytes(True)`` is one byte: it is left to fido2.
 """
@@ -24,19 +26,23 @@ from fido2 import cbor
 from fido2.utils import websafe_decode
 from fido2.webauthn import AttestationObject, CollectedClientData
 
-_TEXT = "text"
-_BYTE_STRING = "a byte string"
+_TEXT = "must be text, not a number"
+_BYTE_STRING = "must be a byte string, not a number"
+_TOO_DEEP = "holds JSON nested too deep to read"
 
 
 def number_refusal(cls: type, value: Any) -> str | None:
-    """The sentence refusing ``value`` when it holds a number where ``cls`` reads bytes, else None."""
+    """The sentence refusing ``value``, for a number where ``cls`` reads bytes or JSON too deep to look for one in; else None."""
 
     found = _in_fields(cls, value, "")
-    return None if found is None else f"{found[0]} must be {found[1]}, not a number."
+    return None if found is None else f"{found[0]} {found[1]}."
 
 
 def client_data_number(data: bytes | None) -> bool:
-    """Whether client data's JSON holds a number as its challenge, which ``CollectedClientData`` makes bytes."""
+    """Whether client data's JSON holds a number as its challenge, which ``CollectedClientData`` makes bytes.
+
+    Raises ``RecursionError`` for JSON nested too deep to read.
+    """
 
     client_data = _json(data)
     return isinstance(client_data, dict) and _is_number(client_data.get("challenge"))
@@ -66,7 +72,10 @@ def _in_value(declared: Any, value: Any, path: str) -> tuple[str, str] | None:
         declared = typing.get_args(declared)[0]
         origin = typing.get_origin(declared)
     if isinstance(declared, type) and issubclass(declared, bytes):
-        return (path, _TEXT) if _is_number(value) else _inside(declared, value, path)
+        try:
+            return (path, _TEXT) if _is_number(value) else _inside(declared, value, path)
+        except RecursionError:
+            return path, _TOO_DEEP
     if dataclasses.is_dataclass(declared) and hasattr(declared, "from_dict"):
         return _in_fields(declared, value, f"{path}.")
     if origin is not None and issubclass(origin, Mapping) and isinstance(value, Mapping):
@@ -98,7 +107,7 @@ def _as_fido2_reads(value: Any) -> bytes | None:
 def _json(data: bytes | None) -> Any:
     try:
         return json.loads(data.decode()) if data is not None else None
-    except (ValueError, RecursionError):
+    except ValueError:
         return None
 
 

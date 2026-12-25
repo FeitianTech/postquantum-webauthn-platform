@@ -23,6 +23,8 @@ from tests.app.security.ceremony_helpers import (
     assertion_payload,
     attestation_object,
     b64u,
+    beside_nesting,
+    first_depths_answered_otherwise,
     registration_payload,
 )
 
@@ -116,9 +118,9 @@ def _registration(**changes) -> dict:
     return payload
 
 
-def _safetynet(*, nonce, x5c) -> str:
-    header = b64u(json.dumps({"alg": "RS256", "x5c": x5c}).encode())
-    payload = b64u(json.dumps({"ctsProfileMatch": True, "nonce": nonce}).encode())
+def _safetynet(*, nonce, x5c, depth=0) -> str:
+    header = b64u(beside_nesting(json.dumps({"alg": "RS256", "x5c": x5c}).encode(), depth))
+    payload = b64u(beside_nesting(json.dumps({"ctsProfileMatch": True, "nonce": nonce}).encode(), depth))
     statement = {"ver": "1", "response": f"{header}.{payload}.c2ln".encode()}
     return b64u(attestation_object(Authenticator().authenticator_data(), fmt="android-safetynet", att_stmt=statement))
 
@@ -151,6 +153,23 @@ def test_a_number_inside_the_bytes_fido2_parses_further_is_refused(changes, sent
     assert byte_members.number_refusal(RegistrationResponse, _registration(**changes)) == sentence
 
 
+@pytest.mark.parametrize(
+    ("member", "nested"),
+    [
+        ("clientDataJSON", lambda depth: b64u(beside_nesting(_client_data(NUMBER), depth))),
+        ("attestationObject", lambda depth: _safetynet(nonce=NUMBER, x5c=[], depth=depth)),
+        ("attestationObject", lambda depth: _safetynet(nonce="bm9uY2U", x5c=[NUMBER], depth=depth)),
+    ],
+    ids=["challenge", "nonce", "x5c"],
+)
+def test_a_number_nested_too_deep_to_find_is_refused_for_its_depth(member, nested):
+    def refusal(depth: int) -> str | None:
+        return byte_members.number_refusal(RegistrationResponse, _registration(**{member: nested(depth)}))
+
+    for depth in first_depths_answered_otherwise(refusal, 1_000_000):
+        assert refusal(depth) == f"response.{member} holds JSON nested too deep to read."
+
+
 def test_a_number_as_the_client_datas_challenge_is_found_in_its_bytes():
     assert byte_members.client_data_number(_client_data(NUMBER))
     assert not byte_members.client_data_number(_client_data("AQID"))
@@ -170,7 +189,7 @@ def test_a_boolean_where_bytes_belong_is_left_to_fido2():
     [
         {},
         {"attestationObject": _safetynet(nonce="bm9uY2U", x5c=["AA"])},
-        {"attestationObject": "not base64url!", "clientDataJSON": b64u(b"[" * 100_000)},
+        {"attestationObject": "not base64url!", "clientDataJSON": b64u(b"[")},
         {"attestationObject": b64u(b"\xff\xff")},
         {"attestationObject": b64u(cbor.encode([NUMBER])), "clientDataJSON": [256, NUMBER]},
         {"attestationObject": "é", "clientDataJSON": "é"},

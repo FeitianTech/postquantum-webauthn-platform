@@ -204,6 +204,25 @@ def attestation_object(auth_data: bytes, *, fmt: str = "none", att_stmt: Mapping
     )
 
 
+def beside_nesting(json_object: bytes, depth: int) -> bytes:
+    """A JSON object's text with one more member before its own: a number inside ``depth`` lists."""
+
+    return b'{"nested": ' + b"[" * depth + b"0" + b"]" * depth + b", " + json_object[1:]
+
+
+def first_depths_answered_otherwise(answer: Callable[[int], Any], deepest: int) -> range:
+    """Where ``answer`` stops being what it is at depth 0, found by halving up to ``deepest``.
+
+    Python's nesting limit differs by version and counts from where the call stands: it is no figure to write down.
+    """
+
+    first, same, other = answer(0), 0, deepest
+    while other - same > 1:
+        middle = (same + other) // 2
+        same, other = (middle, other) if answer(middle) == first else (same, middle)
+    return range(other, other + 4)
+
+
 def shared_where_fido2_reads_plain_items(auth_data: bytes, *, levels: int) -> bytes:
     """A "none" attestation object of ``auth_data`` that fido2 and cbor2 read differently.
 

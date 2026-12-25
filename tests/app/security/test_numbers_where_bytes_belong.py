@@ -25,6 +25,8 @@ from .ceremony_helpers import (
     assertion_payload,
     attestation_object,
     b64u,
+    beside_nesting,
+    first_depths_answered_otherwise,
     registration_payload,
     unb64u,
 )
@@ -48,8 +50,8 @@ def _client_data(ceremony_type: str) -> str:
     return b64u(json.dumps({"type": ceremony_type, "challenge": NUMBER, "origin": ORIGIN}).encode())
 
 
-def _safetynet(*, nonce: Any, x5c: list) -> str:
-    header = b64u(json.dumps({"alg": "RS256", "x5c": x5c}).encode())
+def _safetynet(*, nonce: Any, x5c: list, depth: int = 0) -> str:
+    header = b64u(beside_nesting(json.dumps({"alg": "RS256", "x5c": x5c}).encode(), depth))
     payload = b64u(json.dumps({"ctsProfileMatch": True, "nonce": nonce}).encode())
     statement = {"ver": "1", "response": f"{header}.{payload}.c2ln".encode()}
     return b64u(attestation_object(Authenticator().authenticator_data(), fmt="android-safetynet", att_stmt=statement))
@@ -147,6 +149,29 @@ def test_a_complete_refuses_a_number_where_bytes_belong_before_allocating_it(
     assert response.status_code == 400
     assert response.get_json()["error"] == sentence
     assert peak < 4 * MIB
+
+
+NESTED = {
+    "clientDataJSON": lambda depth: b64u(beside_nesting(json.dumps({"challenge": 1}).encode(), depth)),
+    "attestationObject": lambda depth: _safetynet(nonce="bm9uY2U", x5c=[1], depth=depth),
+}
+
+
+@pytest.mark.parametrize(
+    ("complete", "member"),
+    [(complete, "clientDataJSON") for complete in (_simple_authentication, _advanced_authentication)]
+    + [(complete, member) for complete in (_simple_registration, _advanced_registration) for member in NESTED],
+)
+def test_a_complete_refuses_a_number_at_every_depth_of_nesting(complete, member, simple_storage, advanced_storage):
+    client = entry_app().test_client()
+
+    def answer(depth: int) -> tuple[int, str]:
+        response = complete(client, {member: NESTED[member](depth)})
+        return response.status_code, response.get_json().get("error")
+
+    # 45,000 deep fits the response's size limit; Python 3.12 stops reading far sooner, 3.14 later.
+    for depth in first_depths_answered_otherwise(answer, 45_000):
+        assert answer(depth) in (answer(0), (400, f"response.{member} holds JSON nested too deep to read."))
 
 
 def test_a_simple_registration_refused_for_a_number_keeps_its_challenge(simple_storage):
