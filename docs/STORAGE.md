@@ -105,7 +105,9 @@ past one raises `common.StorageQuotaExceeded` before anything is written, and
   larger than 1 MiB once stored is refused alone, in the upload's errors, and not
   counted. The files of one upload hold at most 200,000 JSON values together
   (`request_limits.MAX_METADATA_UPLOAD_VALUES`, not a setting), counted before they are
-  parsed: the file that passes it is refused in the upload's errors.
+  parsed: the file that passes it is refused in the upload's errors. So is an entry of
+  more than 500 JSON objects, before fido2 reads it (`MAX_METADATA_ENTRY_OBJECTS`); one
+  stored before that rule still loads.
 - Simple credentials: 100 in one username's list. The route answers the 409 itself,
   nothing is raised (`routes/simple/registration_persistence.py`): the registration's
   begin refuses a full list before the authenticator is asked, and its complete checks

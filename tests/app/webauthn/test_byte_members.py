@@ -227,3 +227,13 @@ def test_every_statement_the_repository_holds_has_no_number_for_bytes():
 
     assert len(statements) > 30
     assert [byte_members.number_refusal(MetadataBlobPayloadEntry, entry) for entry in statements] == [None] * len(statements)
+
+
+def test_the_types_a_class_declares_are_not_worked_out_again_for_each_object(monkeypatch):
+    entry = {"statusReports": [{"status": "REVOKED"}] * 3}
+    assert byte_members.number_refusal(MetadataBlobPayloadEntry, entry) is None
+
+    # Python works them out anew at each call, which costs more than all else done with an object.
+    monkeypatch.setattr(typing, "get_type_hints", lambda cls: pytest.fail(f"{cls.__name__}'s types worked out again"))
+
+    assert byte_members.number_refusal(MetadataBlobPayloadEntry, entry) is None

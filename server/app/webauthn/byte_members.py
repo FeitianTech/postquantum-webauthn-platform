@@ -16,6 +16,7 @@ A boolean is an integer to Python, but ``bytes(True)`` is one byte: it is left t
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import types
 import typing
@@ -52,13 +53,19 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+@functools.cache
+def _members(cls: type) -> list[tuple[str, Any]]:
+    """The JSON name and declared type of each member of ``cls``, kept: Python works the types out anew at each call."""
+
+    hints = typing.get_type_hints(cls)
+    return [(cls._get_field_key(field), hints[field.name]) for field in dataclasses.fields(cls)]
+
+
 def _in_fields(cls: type, value: Any, path: str) -> tuple[str, str] | None:
     if not isinstance(value, Mapping):
         return None
-    hints = typing.get_type_hints(cls)
-    for field in dataclasses.fields(cls):
-        key = cls._get_field_key(field)
-        found = _in_value(hints[field.name], value.get(key), f"{path}{key}")
+    for key, declared in _members(cls):
+        found = _in_value(declared, value.get(key), f"{path}{key}")
         if found is not None:
             return found
     return None

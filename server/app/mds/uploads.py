@@ -19,6 +19,7 @@ from typing import Any
 from fido2.mds3 import MetadataBlobPayloadEntry
 
 from .. import visitor_session
+from ..config import request_limits
 from ..storage import common as storage_common
 from ..storage import session_metadata
 from . import entries
@@ -35,6 +36,8 @@ _BYTES_PAST = (
 )
 # What the visitor reads, after the file's name, for one entry larger than this server keeps.
 _ENTRY_PAST = "It is larger, once stored, than the {limit} this server keeps for one metadata entry."
+# The same, for one holding more JSON objects than this server reads.
+_OBJECTS_PAST = "It holds {objects:,} JSON objects, more than the {limit:,} this server reads in one metadata entry."
 
 logger = logging.getLogger(__name__)
 
@@ -119,13 +122,16 @@ def _load_session_metadata_info(session_id: str, filename: str) -> dict[str, Any
 
 
 def stored_json(raw_payload: Mapping[str, Any], max_bytes: int | None = None) -> bytes:
-    """The bytes an uploaded entry is stored as; ``ValueError`` for one JSON cannot hold,
-    or one stored in more than ``max_bytes``."""
+    """The bytes an uploaded entry is stored as; ``ValueError`` for one JSON cannot hold, one
+    holding too many objects (``MAX_METADATA_ENTRY_OBJECTS``), or one stored in more than ``max_bytes``."""
 
     try:
         compact = json.dumps(raw_payload)
     except (TypeError, ValueError) as exc:
         raise entries.MetadataRefused("Metadata JSON contains unsupported types.") from exc
+    objects = entries.object_count(raw_payload)
+    if objects > request_limits.MAX_METADATA_ENTRY_OBJECTS:
+        raise entries.MetadataRefused(_OBJECTS_PAST.format(objects=objects, limit=request_limits.MAX_METADATA_ENTRY_OBJECTS))
     # Indented, an entry is never shorter than compact: one already past the limit is neither read
     # back nor indented.
     if max_bytes is None or len(compact) <= max_bytes:
@@ -142,8 +148,7 @@ def refuse_past_quota(
 
     Raises ``StorageQuotaExceeded``: 409 past the count of entries, 413 past their
     bytes (each upload's own file; its info file beside it is not counted). An entry
-    JSON cannot hold, or one stored in more than ``max_entry_bytes``, is not counted:
-    it is refused when it is saved.
+    ``stored_json`` refuses is not counted: it is refused when it is saved.
     """
 
     sizes = []
@@ -178,8 +183,8 @@ def save_session_metadata_item(
     # The upload marked the namespace once for all its entries (routes/mds.py).
     directory = _session_metadata_directory(session_id)
 
-    # Its size first: an entry past it is refused before fido2 reads it. Read from the bytes
-    # stored, as a listing reads it back (their keys sorted).
+    # Its objects and size first: an entry past either limit is refused before fido2 reads it.
+    # Read from the bytes stored, as a listing reads it back (their keys sorted).
     json_payload = stored_json(raw_payload, max_bytes)
     entry, legal_header, payload = entries.build_metadata_entry_components(json.loads(json_payload))
 

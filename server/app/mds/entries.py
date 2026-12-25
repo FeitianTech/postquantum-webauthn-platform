@@ -241,6 +241,14 @@ def build_metadata_entry_components(raw: Mapping[str, Any]) -> tuple[
     return entry, legal_header, payload_clone
 
 
+def object_count(value: Any) -> int:
+    """How many JSON objects ``value`` holds, itself included."""
+
+    if isinstance(value, dict):
+        return 1 + sum(map(object_count, value.values()))
+    return sum(map(object_count, value)) if isinstance(value, list) else 0
+
+
 def expand_metadata_entry_payloads(raw: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Expand a JSON payload into individual metadata entries.
 

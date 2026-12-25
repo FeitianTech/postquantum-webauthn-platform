@@ -43,8 +43,15 @@ The metadata upload's files hold at most ``MAX_METADATA_UPLOAD_VALUES`` JSON val
 together, 200,000, counted before they are parsed, and no entry is kept larger than
 1 MiB once stored; a file or entry past either is refused in the upload's errors.
 The fixture's real statements hold 71 values on average and 159 at most, and the
-largest is under 10 KB stored: the whole MDS metadata holds about 38,000 values,
-2,000 entries (the namespace's count) about 140,000.
+largest is under 10 KB stored: the whole MDS metadata (no. 312, 561 entries) holds
+about 51,000 values.
+
+Of those values the objects are what costs: fido2 works out a class's types again for
+each one it reads, 0.2 ms for a status report, so an entry of 1 MiB could take five seconds,
+at its upload and at each registration that finds it. An entry holds at most
+``MAX_METADATA_ENTRY_OBJECTS`` objects, 500 (0.1 s), where the largest of FIDO's holds 25;
+one past it is refused in the upload's errors before fido2 reads it. An upload's 200,000
+values, spread over many such entries, still take some 20 seconds.
 
 What one visitor's namespace keeps (docs/STORAGE.md, "Quotas"): a write past it
 raises ``storage.common.StorageQuotaExceeded``, 409 for a count, 413 for bytes.
@@ -81,6 +88,8 @@ DEFAULT_MAX_SIMPLE_CREDENTIALS_PER_USERNAME = 100
 DEFAULT_MAX_METADATA_ENTRY_BYTES = _MIB
 # The most JSON values one metadata upload's files hold together (routes/json_body.py counts them).
 MAX_METADATA_UPLOAD_VALUES = 200_000
+# The most JSON objects one uploaded metadata entry holds.
+MAX_METADATA_ENTRY_OBJECTS = 500
 
 # The app.config key the metadata upload reads its limit from.
 METADATA_UPLOAD_LIMIT_KEY = "MAX_METADATA_UPLOAD_LENGTH"

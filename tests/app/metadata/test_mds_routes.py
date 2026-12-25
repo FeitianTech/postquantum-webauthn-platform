@@ -289,21 +289,62 @@ def test_the_values_of_an_uploads_files_are_counted_together(mds_fixture_snapsho
     ]
 
 
+def _with_objects(description: str, count: int) -> dict:
+    """An entry holding ``count`` JSON objects: itself, its statement and status reports."""
+
+    return {**minimal_entry(description), "statusReports": [{"status": "UPDATE_AVAILABLE"}] * (count - 2)}
+
+
+def _entries_read(monkeypatch):
+    """The descriptions of the entries read as metadata from here on."""
+
+    read = []
+    build = mds_entries.build_metadata_entry_components
+    monkeypatch.setattr(
+        mds_entries,
+        "build_metadata_entry_components",
+        lambda raw: read.append(raw["metadataStatement"]["description"]) or build(raw),
+    )
+    return read
+
+
+def test_an_entry_holding_more_objects_than_the_server_reads_is_refused_unread_and_the_others_kept(
+    mds_fixture_snapshot, client, monkeypatch
+):
+    read = _entries_read(monkeypatch)
+    entries = [_with_objects("At the bound", 500), _with_objects("Past it", 501), minimal_entry("Small")]
+
+    response = _posted(client, ("three.json", json.dumps({"entries": entries}).encode()))
+
+    assert response.status_code == 200
+    assert [item["source"]["originalFilename"] for item in response.get_json()["items"]] == [
+        "three.json (entry 1)",
+        "three.json (entry 3)",
+    ]
+    assert response.get_json()["errors"] == [
+        "three.json (entry 2): It holds 501 JSON objects, more than the 500 this server reads in one metadata entry."
+    ]
+    assert read == ["At the bound", "Small"]
+
+
 def test_the_whole_mds_metadata_is_taken_in_one_upload(mds_fixture_snapshot, client):
-    # As FIDO publishes it: about 540 entries in 7.4 MB. The fixture's real entries, repeated,
-    # each with an icon of the size that brings it to the published entries' average.
+    # As FIDO publishes it: about 560 entries in 7.4 MB, holding 7,300 JSON objects. The fixture's
+    # real entries, repeated, each with an icon and status reports that bring it to the published
+    # entries' average.
     published = json.loads((mds_fixture.SNAPSHOT_DIR / "fido-mds3.verified.json").read_text(encoding="utf-8"))
     icon = "data:image/png;base64," + base64.b64encode(PNG * 137).decode()
-    entries = [json.loads(json.dumps(published["entries"][index % len(published["entries"])])) for index in range(540)]
+    entries = [json.loads(json.dumps(published["entries"][index % len(published["entries"])])) for index in range(560)]
     for entry in entries:
         entry["metadataStatement"]["icon"] = icon
+        entry["statusReports"] += [{"status": "UPDATE_AVAILABLE", "effectiveDate": "2026-01-01"}] * 5
     body = json.dumps({**published, "entries": entries}).encode()
     assert 7_000_000 < len(body) < 8_000_000
+    assert body.count(b"{") > 7_300
 
     response = _posted(client, ("fido-mds3.json", body))
 
     assert response.status_code == 200, response.get_json().get("errors")
-    assert len(response.get_json()["items"]) == 540
+    assert len(response.get_json()["items"]) == 560
     assert "errors" not in response.get_json()
 
 

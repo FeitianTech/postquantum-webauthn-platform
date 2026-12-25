@@ -402,6 +402,31 @@ def test_an_entry_past_its_limit_is_refused_before_anything_is_written(storage, 
     assert list(storage.rglob("*.json")) == []
 
 
+def _with_objects(count: int) -> dict:
+    """``STATEMENT`` as an entry of ``count`` JSON objects: itself, its statement and status reports."""
+
+    return {**STATEMENT, "statusReports": [{"status": "UPDATE_AVAILABLE"}] * (count - 2)}
+
+
+def test_an_entry_of_more_objects_than_its_limit_is_refused_and_not_counted(storage):
+    assert json.loads(mds_uploads.stored_json(_with_objects(500))) == _with_objects(500)
+    with pytest.raises(mds_entries.MetadataRefused) as refused:
+        mds_uploads.stored_json(_with_objects(501))
+
+    assert str(refused.value) == "It holds 501 JSON objects, more than the 500 this server reads in one metadata entry."
+    mds_uploads.refuse_past_quota(SESSION, [_with_objects(501)], storage_common.Quota(count=0, total_bytes=0), ENTRY_LIMIT)
+
+
+def test_an_entry_stored_with_more_objects_than_an_upload_may_hold_now_still_loads(storage, in_request):
+    stored = _stored(storage, _with_objects(600))
+
+    loaded = mds_uploads.load_session_metadata_item(stored, session_id=SESSION)
+
+    assert loaded is not None
+    assert len(loaded.entry.status_reports) == 598
+    assert [item.filename for item in mds_uploads.list_session_metadata_items(SESSION)] == [stored]
+
+
 def test_deleting_the_last_upload_keeps_the_namespace_for_the_sweep(storage):
     # The marker stays: the idle sweep removes the namespace whole, its other stores' folders too.
     session_metadata.touch_last_access(SESSION)
