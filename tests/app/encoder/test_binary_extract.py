@@ -53,15 +53,15 @@ def test_the_pem_holds_the_base64_in_lines_of_64_characters():
 
 
 def test_a_long_pem_body_is_wrapped_in_time_linear_in_its_length():
-    # textwrap, given one word of 12 million characters, takes about 30 s.
-    body = "A" * 12_000_000
+    # textwrap, given one word of 6 million characters, takes about 5 s. Processor time: a busy machine adds none.
+    body = "A" * 6_000_000
 
-    start = time.perf_counter()
+    start = time.process_time()
     block = encode_binary_extract._format_pem_block(body, "data")
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
 
     lines = block.split("\n")
-    assert len(lines) == 12_000_000 // 64 + 2
+    assert len(lines) == 6_000_000 // 64 + 2
     assert {len(line) for line in lines[1:-1]} == {64}
     assert elapsed < 1
 

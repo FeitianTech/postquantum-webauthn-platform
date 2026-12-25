@@ -126,9 +126,9 @@ def test_a_string_no_quote_closes_is_scanned_in_time_linear_in_the_body(end):
     for size in (_SECONDS_IF_QUADRATIC, 8 * 1024 * 1024):
         body = _unclosed_string(size, end)
 
-        started = time.perf_counter()
+        started = time.process_time()
         too_deep = json_body.nested_too_deep(body)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
 
         assert too_deep is True
         assert elapsed < 2, f"{size} bytes scanned in {elapsed:.1f} s"
@@ -195,12 +195,12 @@ def test_a_body_of_commas_and_strings_is_counted_in_time_linear_in_the_body(star
     for size in (_SECONDS_IF_QUADRATIC, 8 * 1024 * 1024):
         body = start + unit * ((size - len(start) - len(end)) // len(unit)) + end
 
-        started = time.perf_counter()
+        started = time.process_time()
         try:
             json_body.check_limits(body)
         except json_body.TooManyValues:
             pass
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
 
         # Room for a slow, loaded machine: a scan that is not linear takes hours at 8 MiB.
         assert elapsed < 20, f"{size} bytes scanned in {elapsed:.1f} s"
@@ -320,9 +320,9 @@ def test_a_route_refuses_a_string_no_quote_closes_at_its_size_limit_in_well_unde
     client = app.test_client()
 
     for size in (_SECONDS_IF_QUADRATIC, app.config["MAX_CONTENT_LENGTH"]):
-        started = time.perf_counter()
+        started = time.process_time()
         response = client.post("/api/register/begin?email=x", data=_unclosed_string(size), content_type="application/json")
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
 
         assert (response.status_code, response.get_json()) == (400, _TOO_DEEP)
         assert elapsed < 2, f"{size} bytes answered in {elapsed:.1f} s"
