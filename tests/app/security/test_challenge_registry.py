@@ -6,6 +6,7 @@ rules the registry relies on -- consumption and freshness -- in isolation.
 from __future__ import annotations
 
 import time
+import tracemalloc
 
 import pytest
 
@@ -56,6 +57,22 @@ def test_records_are_evicted_only_after_their_ttl():
 
     clock.now += 2
     assert len(registry) == 0
+
+
+def test_a_long_challenge_is_remembered_in_few_bytes():
+    registry = InMemoryChallengeRegistry(ttl_seconds=600)
+    challenges = ("A" * 2_661 + f"{number:06d}" for number in range(4_000))
+
+    tracemalloc.start()
+    try:
+        assert all(registry.consume(challenge) for challenge in challenges)
+        kept, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    # Their text is 10.7 MB. The limit leaves room for the 5 MB coverage may allocate meanwhile.
+    assert kept < 8_000_000
+    assert registry.consume("A" * 2_661 + "000000") is False
 
 
 def test_default_retention_outlives_the_acceptance_window():

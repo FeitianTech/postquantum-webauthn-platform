@@ -24,6 +24,7 @@ it writes says how many.
 """
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import threading
@@ -41,6 +42,8 @@ PER_MINUTE = 30
 
 _UNPRINTABLE = re.compile(r"[^\x21-\x7e]")
 _TRUSTED_TYPES_SINK = "trusted-types-sink"
+# ``urlsplit`` without its cache, which would keep the last 128 addresses, each as long as a report may be.
+_urlsplit = inspect.unwrap(urlsplit)
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,7 @@ def _clean(text: str) -> str:
 
 def _split(url: str) -> SplitResult | None:
     try:
-        return urlsplit(url)
+        return _urlsplit(url)
     except ValueError:
         # Text urlsplit refuses (an unbalanced bracket in the host): nothing to read.
         return None

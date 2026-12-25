@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import tracemalloc
 
 import pytest
 
@@ -314,3 +315,20 @@ def test_a_report_needs_no_session_or_token(client):
 
     assert response.status_code == 204
     assert "Set-Cookie" not in response.headers
+
+
+def test_a_long_address_is_not_kept_once_its_line_is_written():
+    def report(number: int) -> dict:
+        return {"csp-report": {"blocked-uri": f"https://{number}.example/" + "a" * 500_000}}
+
+    tracemalloc.start()
+    try:
+        for number in range(40):
+            (violation,) = csp_reports.violations_from(report(number))
+            assert violation.blocked.startswith(f"https://{number}.example/aaa")
+        kept, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    # Their text is 20 MB. The limit leaves room for the 5 MB coverage may allocate meanwhile.
+    assert kept < 8_000_000

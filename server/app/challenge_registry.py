@@ -27,6 +27,7 @@ implementation, in ``_registry``.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import time
@@ -102,26 +103,28 @@ class InMemoryChallengeRegistry(ChallengeRegistry):
         self._ttl = float(ttl_seconds)
         self._clock = clock
         self._lock = threading.Lock()
-        self._expiry_by_challenge: dict[str, float] = {}
+        # By the challenge's SHA-256: an Advanced request chooses its challenge, and it can be megabytes long.
+        self._expiry_by_digest: dict[bytes, float] = {}
 
     def consume(self, challenge: str) -> bool:
+        digest = hashlib.sha256(challenge.encode()).digest()
         now = self._clock()
         with self._lock:
             self._purge(now)
-            if challenge in self._expiry_by_challenge:
+            if digest in self._expiry_by_digest:
                 return False
-            self._expiry_by_challenge[challenge] = now + self._ttl
+            self._expiry_by_digest[digest] = now + self._ttl
             return True
 
     def __len__(self) -> int:
         with self._lock:
             self._purge(self._clock())
-            return len(self._expiry_by_challenge)
+            return len(self._expiry_by_digest)
 
     def _purge(self, now: float) -> None:
-        expired = [key for key, expiry in self._expiry_by_challenge.items() if expiry <= now]
+        expired = [key for key, expiry in self._expiry_by_digest.items() if expiry <= now]
         for key in expired:
-            del self._expiry_by_challenge[key]
+            del self._expiry_by_digest[key]
 
 
 _registry: ChallengeRegistry = InMemoryChallengeRegistry()
