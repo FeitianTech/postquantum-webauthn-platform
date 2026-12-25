@@ -39,6 +39,18 @@ _METADATA_STATEMENT_REQUIRED_DEFAULTS: Mapping[str, Any] = {
 }
 
 
+# A statement's lists in whose place fido2 takes a text, read letter by letter. An uploaded one
+# is the list's one item, written without its brackets.
+_LISTS_READ_FROM_TEXT = ("authenticationAlgorithms", "publicKeyAlgAndEncodings", "attestationCertificateKeyIdentifiers")
+
+
+def _read_text_as_list(mapping: dict[str, Any], *names: str) -> None:
+    for name in names:
+        value = mapping.get(name)
+        if value and isinstance(value, str):
+            mapping[name] = [value]
+
+
 def _clone_json_value(value: Any) -> Any:
     if value is None:
         return None
@@ -59,12 +71,23 @@ def _normalise_status_reports(raw: Mapping[str, Any]) -> list[dict[str, Any]]:
     for entry in value:
         cloned = _clone_json_value(entry)
         if isinstance(cloned, dict):
+            _read_text_as_list(cloned, "certificationProfiles")
             reports.append(cloned)
     return reports
 
 
+def _is_hex(text: str) -> bool:
+    try:
+        bytes.fromhex(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _normalise_attestation_identifiers(raw: Mapping[str, Any]) -> list[str] | None:
     identifiers = raw.get("attestationCertificateKeyIdentifiers")
+    if isinstance(identifiers, str) and _is_hex(identifiers):
+        identifiers = [identifiers]
     if not isinstance(identifiers, list):
         return None
 
@@ -134,6 +157,7 @@ def _normalise_metadata_statement(raw: Mapping[str, Any]) -> tuple[dict[str, Any
         if not isinstance(value, list):
             default_value = _METADATA_STATEMENT_REQUIRED_DEFAULTS[key]
             metadata_statement[key] = list(default_value) if isinstance(default_value, list) else default_value
+    _read_text_as_list(metadata_statement, *_LISTS_READ_FROM_TEXT)
 
     return metadata_statement, legal_header
 

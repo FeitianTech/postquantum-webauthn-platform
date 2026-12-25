@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import typing
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -77,6 +80,67 @@ def test_an_entry_with_a_number_where_fido2_reads_bytes_is_refused_by_that_membe
         mds_entries.build_metadata_entry_components({"rogueListHash": 5, "metadataStatement": {"description": "demo"}})
 
     assert str(refused.value) == "rogueListHash must be text, not a number."
+
+
+def test_text_in_the_place_of_a_list_is_read_as_the_one_item_it_holds():
+    names = ("authenticationAlgorithms", "publicKeyAlgAndEncodings", "attestationCertificateKeyIdentifiers")
+
+    entry, _, payload = mds_entries.build_metadata_entry_components(
+        {
+            "statusReports": [{"status": "FIDO_CERTIFIED", "certificationProfiles": "ab12"}],
+            "metadataStatement": dict.fromkeys(names, "ab12"),
+        }
+    )
+
+    assert [payload["metadataStatement"][name] for name in names] == [["ab12"]] * 3
+    assert payload["statusReports"] == [{"status": "FIDO_CERTIFIED", "certificationProfiles": ["ab12"]}]
+    assert entry.metadata_statement.authentication_algorithms == ["ab12"]
+    assert entry.metadata_statement.attestation_certificate_key_identifiers == [b"\xab\x12"]
+    assert entry.status_reports[0].certification_profiles == ["ab12"]
+
+
+@pytest.mark.parametrize("beside", [{"description": "Bare"}, {"metadataStatement": {}}], ids=["bare-statement", "entry"])
+@pytest.mark.parametrize(("text", "kept"), [(" ab12 ", ["ab12"]), ("not hex", None), ("  ", None)])
+def test_an_entrys_one_key_identifier_given_as_text_is_read_and_text_that_is_not_hex_dropped(beside, text, kept):
+    entry, _, payload = mds_entries.build_metadata_entry_components({"attestationCertificateKeyIdentifiers": text, **beside})
+
+    assert payload.get("attestationCertificateKeyIdentifiers") == kept
+    assert entry.attestation_certificate_key_identifiers == (kept and [bytes.fromhex(*kept)])
+
+
+def _list_members(cls: type, path: tuple = ()) -> list[tuple]:
+    """Where ``cls`` declares a list, in itself, its lists and the classes they hold: each a path into its JSON."""
+
+    hints = typing.get_type_hints(cls)
+    return [found for field in dataclasses.fields(cls) for found in _lists_in(hints[field.name], (*path, cls._get_field_key(field)))]
+
+
+def _lists_in(declared, path: tuple) -> list[tuple]:
+    if typing.get_origin(declared) in (typing.Union, type(int | None)):
+        declared = typing.get_args(declared)[0]
+    origin = typing.get_origin(declared)
+    if origin is not None and issubclass(origin, Sequence):
+        return [path, *_lists_in(typing.get_args(declared)[0], (*path, 0))]
+    return _list_members(declared, path) if dataclasses.is_dataclass(declared) else []
+
+
+@pytest.mark.parametrize("path", _list_members(MetadataBlobPayloadEntry), ids=lambda path: ".".join(map(str, path)))
+def test_no_list_fido2_declares_is_read_from_text_letter_by_letter(path):
+    # Letters that each read as a text, as a number and, in hex, as no bytes.
+    for text in ("xyz", "123", "   "):
+        value = text
+        for part in reversed(path):
+            value = [value] if part == 0 else {part: value}
+        value.setdefault("metadataStatement", {})
+        if path[:2] == ("statusReports", 0):
+            value["statusReports"][0]["status"] = "FIDO_CERTIFIED"
+        try:
+            read = mds_entries.build_metadata_entry_components(value)[0]
+        except mds_entries.MetadataRefused:
+            continue
+        for part in path:
+            read = read[part] if part == 0 else read.get(part, ())
+        assert len(read) < len(text)
 
 
 def test_a_single_entry_upload_is_one_entry_and_a_blob_shaped_one_its_entries():
