@@ -211,6 +211,7 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
         (None, _packed(LONG_KEY), TOO_LONG),
         (None, _packed(LONG_KEY, lambda certificate: {0: certificate}), TOO_LONG),
         (None, _safetynet(LONG_KEY, lambda certificate: {certificate: 0}), TOO_LONG),
+        (None, _safetynet(LONG_KEY, lambda certificate: [list(certificate.encode())]), TOO_LONG),
         (None, _safetynet(x5c=lambda certificate: [certificate] * 11), TOO_MANY),
         (None, _safetynet(x5c=lambda certificate: ["", *[certificate] * 10]), TOO_MANY),
         (None, _safetynet(x5c=lambda certificate: dict.fromkeys([certificate, *map(str, range(1000, 1010))])), TOO_MANY),
@@ -224,6 +225,7 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
     ids=[
         "tpm-other-aaguid", "tpm-malformed-aaguid", "tpm-ver-1.2", "tpm-no-ver", "apple-other-key", "apple-rsa-key", "apple-long-rsa-key",
         "tpm-long-rsa-key", "packed-long-rsa-key", "packed-long-rsa-key-x5c-a-map", "safetynet-long-rsa-key-x5c-an-object",
+        "safetynet-long-rsa-key-a-list-of-byte-values",
         "safetynet-11-certificates", "safetynet-11-the-first-unreadable", "safetynet-11-in-an-object",
         "u2f-two-certificates", "u2f-x5c-a-map", "u2f-secp256k1", "u2f-long-x", "u2f-short-y", "packed-empty-x5c",
     ],

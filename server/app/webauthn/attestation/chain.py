@@ -16,6 +16,7 @@ from cryptography.exceptions import InvalidSignature as _InvalidSignature
 from cryptography.exceptions import UnsupportedAlgorithm
 from fido2.attestation import InvalidSignature
 
+from .. import certificate_keys
 from .certificate_names import subject_text
 
 __all__ = ["check_issuers", "verify_certificate_chain"]
@@ -23,7 +24,7 @@ __all__ = ["check_issuers", "verify_certificate_chain"]
 
 def _verify_issued_by(child: x509.Certificate, issuer: x509.Certificate) -> None:
     try:
-        issuer.public_key()
+        certificate_keys.public_key(issuer)  # verify_directly_issued_by loads it again
     except (ValueError, UnsupportedAlgorithm) as exc:
         raise ValueError(f"Unsupported issuer key: {exc}") from None
     try:
@@ -98,7 +99,7 @@ def check_issuers(chain: Sequence[bytes]) -> None:
     cas_below = 0
     for certificate in issuers:
         self_issued = _is_self_issued(certificate)
-        if self_issued and certificate.subject == anchor.subject and certificate.public_key() == anchor.public_key():
+        if self_issued and certificate.subject == anchor.subject and certificate_keys.public_key(certificate) == certificate_keys.public_key(anchor):
             # An anchor is a name and a key: this is the anchor, in another edition, and the chain ends here.
             break
         _check_issuer(certificate, cas_below)

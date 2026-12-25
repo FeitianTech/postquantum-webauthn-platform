@@ -283,9 +283,10 @@ The Python commands here and in `docs/` run through `uv run`, or in the activate
   order a registration offers, most preferred first: docs/FEATURES.md, "Algorithms";
   `tests/fixtures/registration-algorithms.json` holds the Advanced form to it), `cose_keys.py`
   (RS384, RS512, PS384, PS512: the package's `__init__` imports it so fido2's `CoseKey` lookups
-  find them), `pqc.py` and `mldsa.py` (ML-DSA); `assertion_checks.py`, `client_credentials.py`,
-  `client_binary.py` and `registration_facts.py` read or build each thing one way, in one key
-  order, for both tabs.
+  find them), `pqc.py` and `mldsa.py` (ML-DSA), `certificate_keys.py` (`public_key`, the one way
+  to load the key of a certificate a client sent: never `certificate.public_key()`);
+  `assertion_checks.py`, `client_credentials.py`, `client_binary.py` and `registration_facts.py`
+  read or build each thing one way, in one key order, for both tabs.
 - `storage/` (`credentials.py`, `credential_artifacts.py`, `session_metadata.py`,
   `github_mirror.py`, `github_outbox.py`, over `cloud.py`, `common.py` and `record_format.py`):
   the stores (docs/STORAGE.md: compare-and-swap, what a failed read raises, the quotas, and the
@@ -351,6 +352,7 @@ Guards on the code and the checkout (`tests/app/tooling/`; each `ALLOWED` list m
   fixture's value is or holds a module.
 - `test_attestation_finding_codes.py`: every finding the attestation checks write is a code, and
   they are the codes `tests/fixtures/attestation-finding-codes.json` lists.
+- `test_certificate_keys.py`: a certificate's key is loaded only through `certificate_keys.py`.
 - `test_commit_messages.py`: the commit message check.
 
 ## Linting

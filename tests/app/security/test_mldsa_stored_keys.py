@@ -31,7 +31,11 @@ def test_anything_but_an_mldsa_subject_public_key_info_is_left_as_it_is():
     ec_spki = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
+    mldsa_spki = mldsa.MLDSA44PrivateKey.generate().public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
     unchanged = [
+        {1: 7, 3: -48, -1: mldsa_spki[:-1]},  # cut short
         {1: 7, 3: -48, -1: ec_spki},  # another algorithm's key
         {1: 7, 3: -48, -1: b"\x30\x03\x02\x01\x00"},  # DER, but not a key
         {1: 7, 3: -48, -1: "not bytes"},

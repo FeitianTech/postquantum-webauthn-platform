@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, mldsa, rsa
 from cryptography.x509.oid import SignatureAlgorithmOID
 
+from . import certificate_keys
+
 __all__ = [
     "PUBLIC_KEY_TYPES",
     "describe_mldsa_oid",
@@ -44,6 +46,10 @@ _PARAMETER_SET_DETAILS: dict[str, dict[str, int]] = {
 }
 
 _COSE_ALGORITHM_PARAMETER_SETS: dict[int, str] = {-48: "ML-DSA-44", -49: "ML-DSA-65", -50: "ML-DSA-87"}
+
+# What follows the four bytes that open an ML-DSA SubjectPublicKeyInfo: its algorithm, to the
+# last byte of the OID (2.16.840.1.101.3.4.3), which names the parameter set.
+_SPKI_ALGORITHM = bytes.fromhex("300b06096086480165030403")
 
 # Usable with isinstance() to recognise any ML-DSA public key.
 PUBLIC_KEY_TYPES: tuple[type, ...] = (
@@ -112,7 +118,7 @@ def extract_certificate_public_key_info(cert_der: bytes) -> dict[str, Any]:
     info: dict[str, Any] = {"algorithm_oid": algorithm_oid, "algorithm_parameters": None}
 
     try:
-        public_key = certificate.public_key()
+        public_key = certificate_keys.public_key(certificate)
     except (UnsupportedAlgorithm, ValueError):
         # A key algorithm cryptography cannot parse: report what the certificate
         # declares and leave the key material out rather than guess at it.
@@ -148,10 +154,11 @@ def with_raw_public_key(cose_key: Any) -> Any:
     public_key = cose_key.get(-1)
     if cose_key.get(3) not in _COSE_ALGORITHM_PARAMETER_SETS or not isinstance(public_key, bytes):
         return cose_key
+    if public_key[4:16] != _SPKI_ALGORITHM:
+        # Not loaded to find out: another algorithm's key can take seconds (certificate_keys.py).
+        return cose_key
     try:
         loaded = serialization.load_der_public_key(public_key)
     except (ValueError, UnsupportedAlgorithm):
-        return cose_key
-    if not isinstance(loaded, PUBLIC_KEY_TYPES):
         return cose_key
     return {**cose_key, -1: loaded.public_bytes_raw()}

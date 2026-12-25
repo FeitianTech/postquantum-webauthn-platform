@@ -17,6 +17,7 @@ from fido2.attestation import (
 from fido2.utils import websafe_decode
 
 from ...mds import verifier as mds_verifier
+from .. import certificate_keys
 from . import classical, error_codes, trust
 from .constants import AAGUID_EXTENSION_OID, MAX_ATTESTATION_CHAIN_LENGTH
 
@@ -36,13 +37,14 @@ def _is_certified(public_key: Any, certificate: x509.Certificate) -> bool:
     """Whether ``certificate`` is for the credential's ``public_key``, a fido2 ``CoseKey``."""
 
     try:
-        return public_key.from_cryptography_key(certificate.public_key()) == public_key
+        return public_key.from_cryptography_key(certificate_keys.public_key(certificate)) == public_key
     except (AssertionError, NotImplementedError):  # a key of another type, or of an algorithm fido2 does not know
         return False
 
 
 def _check_cost(fmt: str, statement: Mapping[str, Any]) -> None:
-    """Refuse, with fido2's ``InvalidData``, a statement no authenticator makes, which would hold fido2 for seconds.
+    """Refuse, with fido2's ``InvalidData`` or a ``DiffieHellmanKeyError``, a statement no authenticator makes,
+    which would hold fido2 for seconds. The first certificate's key is the only one fido2 loads.
 
     One that does not read here is left to fido2, which says why.
     """
@@ -54,12 +56,14 @@ def _check_cost(fmt: str, statement: Mapping[str, Any]) -> None:
             # No CBOR bound counts these: they are in the header's JSON.
             if len(x5c) > MAX_ATTESTATION_CHAIN_LENGTH:
                 raise InvalidData(f"x5c holds more than {MAX_ATTESTATION_CHAIN_LENGTH} certificates")
-            # Text alone has encode(): websafe_decode makes N zero bytes of a number N.
-            certificate = websafe_decode(next(iter(x5c)).encode())
+            first = next(iter(x5c))
+            if isinstance(first, int):  # fido2 makes a number that many zero bytes: no certificate
+                return
+            certificate = websafe_decode(first)  # as fido2 does: text, or the byte values of one in a list
         else:
             certificate = statement["x5c"][0]
-        key = x509.load_der_x509_certificate(certificate).public_key()
-    except InvalidData:
+        key = certificate_keys.public_key(x509.load_der_x509_certificate(certificate))
+    except (InvalidData, certificate_keys.DiffieHellmanKeyError):
         raise
     except Exception:
         return

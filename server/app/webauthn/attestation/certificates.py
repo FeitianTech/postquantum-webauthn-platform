@@ -14,6 +14,7 @@ from fido2.webauthn import RegistrationResponse
 from ... import encoding
 from ...decoder import item_budget
 from ...encoding import encode_base64
+from .. import certificate_keys
 from ..mldsa import describe_mldsa_oid
 from . import (
     certificate_extensions,
@@ -159,7 +160,7 @@ def _public_key_view(certificate: Any, cert_bytes: bytes) -> tuple[Any, dict[str
 
     fallback_public_key_summary: list[tuple[str, Any]] = []
     try:
-        public_key = certificate.public_key()
+        public_key = certificate_keys.public_key(certificate)
     except (UnsupportedAlgorithm, ValueError):
         public_key = None
         public_key_info, fallback_public_key_summary = certificate_public_keys._build_unknown_public_key_info(cert_bytes)

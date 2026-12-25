@@ -21,7 +21,7 @@ from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from ...webauthn import pqc
+from ...webauthn import certificate_keys, pqc
 from .. import values
 from . import (
     android_key,
@@ -181,7 +181,7 @@ def _fido_u2f(att_stmt: Mapping[Any, Any], _auth_data: Any) -> dict[str, Any]:
 def _key_kind(der: bytes) -> str:
     try:
         certificate = x509.load_der_x509_certificate(der)
-        key = certificate.public_key()
+        key = certificate_keys.public_key(certificate)
     except (ValueError, x509.InvalidVersion):
         return "unreadable"
     except UnsupportedAlgorithm:

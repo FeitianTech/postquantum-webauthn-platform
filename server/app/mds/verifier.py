@@ -35,15 +35,21 @@ from fido2.mds3 import (
 from fido2.webauthn import Aaguid
 from flask import g, has_request_context
 
+from ..webauthn import certificate_keys
 from . import cache as mds_cache
 from . import entries as mds_entries
 from . import listed_uploads
 from . import uploads as mds_uploads
 
 
-def _certificate_key_identifier(der: bytes) -> bytes:
-    certificate = x509.load_der_x509_certificate(der)
-    return x509.SubjectKeyIdentifier.from_public_key(certificate.public_key()).digest
+def _certificate_key_identifier(der: bytes) -> bytes | None:
+    """The certificate's key identifier; ``None`` for a Diffie-Hellman key, which attests nothing."""
+
+    try:
+        public_key = certificate_keys.public_key(x509.load_der_x509_certificate(der))
+    except certificate_keys.DiffieHellmanKeyError:
+        return None
+    return x509.SubjectKeyIdentifier.from_public_key(public_key).digest
 
 
 def _revoked(raw: Mapping[str, Any]) -> bool:
@@ -209,6 +215,8 @@ class IndexedVerifier(MdsAttestationVerifier):
         unindexed: dict[int, set[bytes]] | None = None
         for der in certificate_chain:
             identifier = _certificate_key_identifier(der)
+            if identifier is None:
+                continue
             found = self.packaged.by_key_identifier(identifier, self._hidden) if self.packaged is not None else None
             if found is None:
                 if unindexed is None:
