@@ -12,6 +12,7 @@ from fido2.utils import ByteBuffer
 from fido2.webauthn import RegistrationResponse
 
 from ... import encoding
+from ...decoder import item_budget
 from ...encoding import encode_base64
 from ..mldsa import describe_mldsa_oid
 from . import (
@@ -26,10 +27,22 @@ from .constants import (
     EXTENSION_DISPLAY_METADATA,
     MAX_ATTESTATION_CERTIFICATE_BYTES,
     MAX_ATTESTATION_CHAIN_LENGTH,
+    MAX_CERTIFICATE_EXTENSIONS,
     UNREADABLE_EXTENSIONS,
 )
 
 logger = logging.getLogger(__name__)
+
+_PAST_THE_COUNT = (
+    "this input holds more certificates than the Codec writes out at once: decode this one on its own to read it"
+)
+
+
+def _fits_the_input(count: int) -> bool:
+    """Whether the Codec's count for one input still holds ``count``; outside the Codec, always."""
+
+    budget = item_budget.current()
+    return budget is None or budget.write_out(count)
 
 
 def _pem(der_base64: str) -> str:
@@ -93,6 +106,11 @@ def _serialize_attestation_certificate_fallback(
 
 
 def _extension_entries(certificate: Any) -> list[dict[str, Any]]:
+    count = len(certificate.extensions)
+    if count > MAX_CERTIFICATE_EXTENSIONS:
+        raise ValueError(f"the certificate holds {count} extensions, and at most {MAX_CERTIFICATE_EXTENSIONS} are written out")
+    if not _fits_the_input(count):
+        raise ValueError(_PAST_THE_COUNT)
     extensions = []
     for ext in certificate.extensions:
         oid = ext.oid.dotted_string
@@ -181,6 +199,13 @@ def _signature_view(certificate: Any, oid: Any, algorithm: Any, details: Any) ->
 def serialize_attestation_certificate(cert_bytes: bytes) -> Any:
     if not cert_bytes:
         return None
+    if not _fits_the_input(item_budget.CERTIFICATE_COUNT):
+        # Its bytes once: an input can hold thousands of these, and the fallback's fields cost half a view's.
+        return {
+            "error": f"Unable to parse attestation certificate: {_PAST_THE_COUNT}",
+            "derBase64": encode_base64(cert_bytes),
+            "parseError": _PAST_THE_COUNT,
+        }
 
     try:
         certificate = x509.load_der_x509_certificate(cert_bytes)

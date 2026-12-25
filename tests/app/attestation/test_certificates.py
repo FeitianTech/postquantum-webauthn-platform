@@ -183,6 +183,28 @@ def test_a_certificate_one_byte_over_the_size_limit_is_refused_unparsed(monkeypa
     assert parsed == []
 
 
+def _certificate_with_extensions(count: int) -> bytes:
+    return material.certificate(
+        material.ec_key("certificates-test").public_key(),
+        common_name="Many",
+        serial=0x62,
+        extensions=[(x509.UnrecognizedExtension(x509.ObjectIdentifier(f"1.3.6.1.4.1.99999.3.{n}"), b""), False) for n in range(count)],
+    )
+
+
+def test_a_certificate_of_a_hundred_extensions_is_written_out_and_one_of_more_shown_unread():
+    limit = attestation_constants.MAX_CERTIFICATE_EXTENSIONS
+    over = _certificate_with_extensions(limit + 1)
+
+    written_out = attestation_certificates.serialize_attestation_certificate(_certificate_with_extensions(limit))
+    unread = attestation_certificates.serialize_attestation_certificate(over)
+
+    assert limit == len(written_out["extensions"]) == 100
+    assert unread["parseError"] == "the certificate holds 101 extensions, and at most 100 are written out"
+    assert unread["raw"] == over.hex()
+    assert "extensions" not in unread
+
+
 def test_a_chain_over_the_length_limit_keeps_its_first_ten_certificates():
     *_, chain = attestation_certificates.extract_attestation_details(_registration_with_x5c([CERTIFICATE] * 10 + [b"junk"]))
 

@@ -34,6 +34,11 @@ the same budget counts what it spells (``Budget.spell``), up to
 ``MAX_SPELLING_UNITS``; past it, ``SpellingLimitError``, raised again in the same
 way. ``data.edn``, the whole item spelled once per reading, is not counted
 (``unmetered``): it spells what was counted as it was parsed.
+
+A certificate is one item however much it holds, and writes out many times its
+bytes, so what the request's certificates write out has a count of its own
+(``Budget.write_out``, from ``webauthn/attestation/certificates.py``). Past
+``MAX_CERTIFICATE_COUNT`` nothing is refused: a certificate is shown by its bytes.
 """
 from __future__ import annotations
 
@@ -48,6 +53,11 @@ DEFAULT_MAX_ITEMS = 20_000
 # (``edn/spell.py``'s weights). Measured: real inputs spell at most 7,168 units, and spelling 16,000,000
 # of the costliest content, text of control characters, takes about 0.25 s (docs/DECODER.md).
 MAX_SPELLING_UNITS = 16_000_000
+# What the certificates of one request may write out: each extension counts 1, and each certificate
+# ``CERTIFICATE_COUNT`` more, about what the rest of its view costs beside an extension. FIDO's 273 roots,
+# one bundle, come to 1,984; at the limit the costliest input takes about 0.3 s (docs/DECODER.md).
+MAX_CERTIFICATE_COUNT = 2_500
+CERTIFICATE_COUNT = 4
 
 
 class ItemLimitError(ValueError):
@@ -84,14 +94,16 @@ class SpellingLimitError(ValueError):
 
 
 class Budget:
-    """One request's counts: the items it may read and the units it may spell, what it has used, its first refusal."""
+    """One request's counts: the items it may read, the units it may spell and what its certificates may write out,
+    what it has used, its first refusal."""
 
-    __slots__ = ("limit", "used", "spelled", "refusal")
+    __slots__ = ("limit", "used", "spelled", "certificates", "refusal")
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self.used = 0
         self.spelled = 0
+        self.certificates = 0
         # What raises the first refusal again, never a raised error: its traceback holds the frames
         # that read the input, and they this budget, a cycle only a full collection would free.
         self.refusal: Callable[[], ValueError] | None = None
@@ -114,6 +126,17 @@ class Budget:
         self.spelled += units
         if self.spelled > MAX_SPELLING_UNITS:
             self._refuse(functools.partial(SpellingLimitError, MAX_SPELLING_UNITS))
+
+    def write_out(self, count: int) -> bool:
+        """Count ``count`` of a certificate about to be written out; past the limit, count nothing and answer ``False``.
+
+        Nothing is refused: the certificate is shown by its bytes instead.
+        """
+
+        if self.certificates + count > MAX_CERTIFICATE_COUNT:
+            return False
+        self.certificates += count
+        return True
 
 
 _CURRENT: contextvars.ContextVar[Budget | None] = contextvars.ContextVar("codec_item_budget", default=None)

@@ -250,7 +250,13 @@ spelled once per reading, is not counted: the item count bounds it. Past it the
 input is refused, 422, with `item_budget.SpellingLimitError`, raised again in the
 same way.
 
-Both limits sit far above what real inputs need, and bound what the costliest
+A certificate is one item whatever it holds, and writes out many times its bytes.
+One that holds more than 100 extensions is shown by its bytes, with `parseError`
+saying why, and so is each certificate past what the certificates of one request
+write out together (`item_budget.MAX_CERTIFICATE_COUNT`: 2,500, each extension 1
+and each certificate 4 more). Nothing is refused for it.
+
+The limits sit far above what real inputs need, and bound what the costliest
 request costs: real inputs read at most a few thousand items (a getInfo holding
 every CTAP 2.2 member, a makeCredential request excluding 64 credentials) and
 spell at most several thousand units, while at the item limit the costliest

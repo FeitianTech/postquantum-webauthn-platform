@@ -19,6 +19,10 @@ AAGUID_EXTENSION_OID = ObjectIdentifier("1.3.6.1.4.1.45724.1.1.4")
 # Real ones sit well inside it (an ML-DSA-87 certificate is about 7.5 KB).
 MAX_ATTESTATION_CERTIFICATE_BYTES = 64 * 1024
 
+# The most extensions a certificate's view writes out: one of more is shown as one that
+# cannot be read. Each costs many times its bytes, and real certificates hold about a dozen.
+MAX_CERTIFICATE_EXTENSIONS = 100
+
 # The most x5c certificates read: a longer chain keeps its first ones. A real
 # one is a leaf, perhaps an intermediate or two, and a root.
 MAX_ATTESTATION_CHAIN_LENGTH = 10
