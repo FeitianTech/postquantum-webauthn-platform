@@ -222,8 +222,9 @@ export const ExplorerRow = memo(function ExplorerRow({ entry, hidden, expanded, 
         // Out of view, a row is neither laid out nor painted: it keeps the size it last had,
         // and until it has one, its two lines' (three on a phone).
         '[contain-intrinsic-size:auto_3rem] [content-visibility:auto] max-md:[contain-intrinsic-size:auto_4.75rem]',
-        // Brought into view, it stops below the pinned bar and header row.
-        'md:scroll-mt-[calc(var(--mds-toolbar-height,0px)+3.5rem)]',
+        // A control the focus brings into view stops clear of the pinned bar and header row, and of
+        // the window's bottom: with room to spare, since Firefox lets one be cut by a few pixels.
+        'md:[&_:focus]:scroll-mt-[calc(var(--mds-toolbar-height,0px)+4.5rem)] md:[&_:focus]:scroll-mb-4',
         'cursor-pointer transition-colors duration-(--duration-fast) hover:bg-accent-tint',
       )}
     >

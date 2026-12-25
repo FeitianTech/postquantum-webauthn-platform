@@ -318,6 +318,40 @@ test.describe('/#mds', () => {
     expect(await greyFills(page, '#nav-panel-mds')).toEqual([]);
   });
 
+  test('keeps the control in focus clear of the pinned bars on the way back up the list', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await openList(page);
+    await rows(page).last().locator('[data-entry-link]').focus();
+    const covered: string[] = [];
+    for (let press = 0; press < 60; press += 1) {
+      await page.keyboard.press('Shift+Tab');
+      const control = page.locator('tbody :focus');
+      const [box, head] = [(await control.boundingBox())!, (await section(page).locator('thead').boundingBox())!];
+      if (box.y < head.y + head.height) covered.push(`${press}: ${await control.evaluate((element) => element.ariaLabel ?? element.textContent)}`);
+    }
+    expect(covered).toEqual([]);
+  });
+
+  test('scrolls a filter\'s list, not the page, to the option the arrow keys reach', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await openList(page);
+    await page.evaluate(() => window.scrollTo(0, 1000));
+    await moreFilters(page);
+    await filter(page, 'User Verification').focus();
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const list = page.getByRole('listbox', { name: 'User Verification' });
+    const count = await list.getByRole('option').count();
+    expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+    // Down through every option and round to the first, then up from it to the last.
+    for (const key of [...Array<string>(count + 1).fill('ArrowDown'), 'ArrowUp']) {
+      await page.keyboard.press(key);
+      const [option, box] = [(await list.getByRole('option', { selected: true }).boundingBox())!, (await list.boundingBox())!];
+      expect(option.y).toBeGreaterThanOrEqual(box.y);
+      expect(option.y + option.height).toBeLessThanOrEqual(box.y + box.height);
+    }
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  });
+
   test('leaves the filters in the page in a short window, the header row alone under the site\'s header', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 600 });
     await openList(page);

@@ -35,6 +35,10 @@ const lists = () => within(filters()).getAllByRole('combobox').filter((field) =>
 const search = (name: string) => within(filters()).getByRole('searchbox', { name });
 const options = () => within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
 
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

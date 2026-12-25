@@ -247,6 +247,18 @@ describe('the MDS table: rows that expand', () => {
     expect(toggleOf(entry)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('has no scroll anchoring under the focus while a row is expanded', async () => {
+    renderTable();
+    const body = screen.getAllByRole('rowgroup')[1];
+    const toggle = () => within(rowOf(FIXTURE_ENTRIES[0])).getByRole('button', { name: /^Show (all|less) of/ });
+    const NO_ANCHORING = 'md:focus-within:[overflow-anchor:none]';
+    expect(body).not.toHaveClass(NO_ANCHORING);
+    await userEvent.click(toggle());
+    expect(body).toHaveClass(NO_ANCHORING);
+    await userEvent.click(toggle());
+    expect(body).not.toHaveClass(NO_ANCHORING);
+  });
+
   it('shows a long identifier whole when expanded', async () => {
     renderTable();
     const entry = entryNamed('Fixture U2F Key');

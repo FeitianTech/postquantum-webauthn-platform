@@ -135,7 +135,8 @@ export function ExplorerTable({ rows, shown, sort, onSort, filteredColumns, expa
             ))}
           </tr>
         </thead>
-        <tbody role="rowgroup" className="block">
+        {/* WebKit's scroll anchoring works against following the focus up past expanded rows. */}
+        <tbody role="rowgroup" className={cx('block', expanded.size > 0 && 'md:focus-within:[overflow-anchor:none]')}>
           {state ? (
             <tr role="row" className="block">
               <td role="cell" colSpan={EXPLORER_COLUMNS.length} className="block p-0">

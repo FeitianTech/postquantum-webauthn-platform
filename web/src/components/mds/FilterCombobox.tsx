@@ -11,6 +11,9 @@ import type { ExplorerFilter } from './columns';
 // into view).
 const WHOLE_LIST = 'max-h-[calc(100dvh-var(--header-height)-var(--mds-toolbar-height,0px)-1rem)]';
 
+// aria-activedescendant moves no focus, so the browser scrolls nothing by itself.
+const keepInView = (option: HTMLElement | null) => option?.scrollIntoView({ block: 'nearest' });
+
 // A filter that offers the values present, as an
 // ARIA combobox: typing narrows the list and filters at once; the arrow keys
 // move through the list (wrapping), Enter picks, Escape closes the list and then
@@ -107,6 +110,7 @@ export function FilterCombobox({
             matching.map((option, index) => (
               <li
                 key={option}
+                ref={index === active ? keepInView : undefined}
                 id={`${listId}-${index}`}
                 role="option"
                 aria-selected={index === active}
