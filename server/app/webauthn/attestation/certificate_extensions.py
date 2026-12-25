@@ -23,13 +23,18 @@ _FIDO_TRANSPORT_BITS = ("BT CLASSIC", "BLE", "USB", "NFC", "USB INTERNAL")
 
 
 def _parse_fido_transport_bitfield(raw_value: bytes) -> list[str] | None:
-    """The transports the extension names; ``None`` when it is not a DER BIT STRING."""
+    """The transports the extension names; ``None`` when it is not a DER BIT STRING of at most one byte.
+
+    FIDO names five bits. A certificate's maker chooses the length, and each set bit is written out as text.
+    """
 
     try:
         bits = asn1.decode_der(asn1.BitString, raw_value)
     except ValueError:
         return None
     data = bits.as_bytes()
+    if len(data) > 1:
+        return None
     transports = []
     for index in range(len(data) * 8 - bits.padding_bits()):
         if data[index // 8] & (0x80 >> (index % 8)):

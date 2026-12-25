@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from cryptography import x509
+from cryptography.hazmat import asn1
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import (
@@ -318,3 +319,9 @@ def test_parse_fido_transport_bitfield_reads_fidos_named_bits(der, transports):
 @pytest.mark.parametrize("raw", [b"", b"\x03", b"\x04\x01\x00", bytes.fromhex("0302043000")])
 def test_parse_fido_transport_bitfield_names_nothing_for_what_is_not_a_bit_string(raw):
     assert attestation_certificate_extensions._parse_fido_transport_bitfield(raw) is None
+
+
+def test_a_transports_extension_of_more_than_one_byte_of_bits_is_shown_as_hex_alone():
+    raw = asn1.encode_der(asn1.BitString(b"\x30\x00", 0))
+
+    assert _unrecognized(TRANSPORTS, raw) == {"Hex value": raw.hex()}
