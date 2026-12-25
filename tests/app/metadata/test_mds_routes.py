@@ -96,6 +96,28 @@ def test_a_statement_with_a_number_where_fido2_reads_bytes_is_refused_by_that_me
     }
 
 
+@pytest.mark.parametrize("letter", ["n", "\u540d", "\U0001f511"], ids=["ascii", "wide", "outside-the-bmp"])
+def test_a_files_name_is_kept_up_to_255_characters_and_asked_whole_whether_it_is_json(mds_fixture_snapshot, client, letter):
+    entry, two = minimal_entry("Named"), {"entries": [minimal_entry("One"), minimal_entry("Two")]}
+    longest, longer = letter * 250 + ".json", letter * 251 + ".json"
+
+    answer = _posted(
+        client,
+        (longest, json.dumps(entry).encode()),
+        (longer, json.dumps(two).encode()),
+        (letter * 256, b"{}"),
+        (letter * 1_000 + ".json", b"[]"),
+    ).get_json()
+
+    names = [longest, f"{longer[:255]} (entry 1)", f"{longer[:255]} (entry 2)"]
+    assert (len(longest), len(longer)) == (255, 256)
+    assert [item["source"]["originalFilename"] for item in answer["items"]] == names
+    assert answer["errors"] == [f"{letter * 255} is not a JSON file.", f"{letter * 255} must contain a JSON object."]
+    (namespace,) = session_metadata.list_sessions()
+    infos = [json.loads(session_metadata.read_file(namespace, f"{item['source']['storedFilename']}.meta.json")) for item in answer["items"]]
+    assert [info["original_filename"] for info in infos] == names
+
+
 def test_an_upload_past_the_visitors_quota_saves_and_copies_nothing(mds_fixture_snapshot, make_app, monkeypatch):
     copied = []
     monkeypatch.setattr(

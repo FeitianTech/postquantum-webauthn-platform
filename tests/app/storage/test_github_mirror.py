@@ -827,10 +827,10 @@ def test_an_uploaded_file_over_the_cap_is_named_on_one_line_however_it_was_named
 
     assert response.status_code == 200, response.get_json()
     assert github.files == {}
-    message = one_line_naming(caplog, github_mirror.__name__, FORGED)
+    message = one_line_naming(caplog, github_mirror.__name__, FORGED[:255])
     assert message.startswith("Not copying metadata file 'x\\nERROR forged line\\r\\x1b[31myyy")
     assert message.endswith(
-        f"... ({len(FORGED):,} characters) to the credential log: it holds {len(content):,} bytes, over the 1 MiB copied"
+        f"... (255 characters) to the credential log: it holds {len(content):,} bytes, over the 1 MiB copied"
     )
 
 
@@ -909,7 +909,7 @@ def test_an_upload_past_the_log_s_budget_is_saved_and_named_on_one_line(mds_fixt
     assert response.status_code == 200, response.get_json()
     assert len(response.get_json()["items"]) == 1
     assert github.files == {}
-    message = one_line_naming(caplog, github_mirror.__name__, FORGED)
+    message = one_line_naming(caplog, github_mirror.__name__, FORGED[:255])
     assert message.startswith("Not copying metadata file 'x\\nERROR forged line\\r\\x1b[31myyy")
 
 

@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 _STORE_FAILED = "Failed to store uploaded metadata on the server."
 _DELETE_FAILED = "Failed to delete the uploaded metadata file."
 
+# How much of an uploaded file's name is kept, the most a file system gives one: each of its
+# entries and each sentence repeats it.
+_FILE_NAME_CHARACTERS = 255
+
 # An upload's icon (api_custom_metadata_icon): the browser keeps it, and no shared cache.
 _ICON_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
@@ -212,7 +216,8 @@ def _read_uploaded_file(storage: Any, max_values: int) -> tuple[_UploadedFile | 
 
     trimmed = (storage.filename or "").strip() or "metadata.json"
     if not trimmed.lower().endswith(".json"):
-        return None, f"{trimmed} is not a JSON file."
+        return None, f"{trimmed[:_FILE_NAME_CHARACTERS]} is not a JSON file."
+    trimmed = trimmed[:_FILE_NAME_CHARACTERS]
 
     try:
         raw_bytes = storage.read()
