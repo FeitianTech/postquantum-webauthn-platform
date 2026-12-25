@@ -144,25 +144,29 @@ _SPELLINGS = {
 }
 
 
-def _spell(word: str) -> str:
-    lowered = word.lower()
-    if lowered in _SPELLINGS:
-        return _SPELLINGS[lowered]
-    # A certification level's "plus": FIDO_CERTIFIED_L1plus is L1+.
+def _spell_plus(lowered: str) -> str:
+    """A word ending in "plus": a certification level's is a sign (FIDO_CERTIFIED_L1plus is L1+)."""
+
     level = lowered[1:-len("plus")]
-    if lowered.startswith("l") and lowered.endswith("plus") and level.isascii() and level.isdecimal():
+    if lowered.startswith("l") and level.isascii() and level.isdecimal():
         return f"L{level}+"
-    return lowered[:1].upper() + lowered[1:]
+    return lowered[0].upper() + lowered[1:]
 
 
 def format_enum(value: Any) -> str:
     """An MDS value as words (``fido_certified_l1plus``: "FIDO Certified L1+"), split at
-    each ``_`` and ``-``, each word spelled by ``_spell``."""
+    each ``_`` and ``-``, each word spelled as ``_SPELLINGS`` has it, else title-cased."""
 
     if value in (None, ""):
         return ""
-    words = (part.strip() for raw_part in str(value).split("_") for part in raw_part.split("-"))
-    return " ".join(_spell(word) for word in words if word)
+    # An upload may hold millions of words. Lower-cased whole, a text gives each word as lower-cased
+    # alone: no letter becomes a separator or a space, and either ends a word for the final sigma too.
+    words = map(str.strip, str(value).lower().replace("-", "_").split("_"))
+    return " ".join([
+        _SPELLINGS.get(word) or (_spell_plus(word) if word.endswith("plus") else word[0].upper() + word[1:])
+        for word in words
+        if word
+    ])
 
 
 def format_protocol(protocol: Any) -> str:

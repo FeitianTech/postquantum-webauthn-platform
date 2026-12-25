@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from server.app.mds import statement_fields as fields
 
@@ -247,6 +249,32 @@ _SPELLINGS = json.loads((Path(__file__).parents[2] / "fixtures" / "mds-enum-spel
 @pytest.mark.parametrize(("value", "spelling"), sorted(_SPELLINGS.items()))
 def test_each_mds_value_is_spelled_as_the_shared_table_spells_it(value, spelling):
     assert fields.format_enum(value) == spelling
+
+
+def _spelled_alone(word: str) -> str:
+    """``word`` as ``format_enum`` says each is spelled, lower-cased by itself."""
+
+    lowered = word.lower()
+    level = lowered[1:-len("plus")]
+    if lowered.startswith("l") and lowered.endswith("plus") and level.isascii() and level.isdecimal():
+        return f"L{level}+"
+    return fields._SPELLINGS.get(lowered, lowered[:1].upper() + lowered[1:])
+
+
+# Words of the table and levels; letters whose case depends on their neighbours or changes their
+# number; every kind of space; and any character.
+_PIECES = st.one_of(
+    st.sampled_from([*fields._SPELLINGS.values(), "l1plus", "L\u0662PLUS", "plus", "\u03a3", "A\u03a3", "\u0130", "\u00df", "\u01c5", "\u0301", "'"]),
+    st.sampled_from([" ", "\t", "\x1c", "\x85", "\u00a0", "\u2028", "\u3000", "\u200b"]), st.characters(),
+)
+
+
+@settings(max_examples=500, deadline=None)
+@given(st.lists(st.one_of(st.sampled_from("_-"), _PIECES), max_size=12).map("".join))
+def test_each_word_of_a_value_is_spelled_as_it_would_be_alone(value):
+    words = [word.strip() for part in value.split("_") for word in part.split("-")]
+
+    assert fields.format_enum(value) == " ".join(_spelled_alone(word) for word in words if word)
 
 
 @pytest.mark.parametrize(

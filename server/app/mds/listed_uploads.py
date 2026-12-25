@@ -10,10 +10,13 @@ only that is read again. Kept in memory, per process, within a budget; the uploa
 entry stays the record, and a registration's lookup reads what it finds from there."""
 from __future__ import annotations
 
+import bisect
 import importlib.metadata
 import json
+import sys
 import threading
 from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -27,13 +30,13 @@ from .build import build_explorer_entry
 from .statement_fields import lookup_keys
 
 # What the kept uploads may weigh: their rows and items by their JSON (in memory they take
-# about two and a half times that), their lookup keys by their size in memory. A namespace at
-# its count quota (2,000 uploads) with every row at ``ROW_BOUND_BYTES`` beside its item and
-# a few key identifiers, or some 12,000 uploads of the BLOB's own entries. One heavier than
-# an eighth of it would be read each time instead.
+# about 3.6 times that, and up to 6.2 for lists of very short texts), their lookup keys by
+# their size in memory. A namespace at its count quota (2,000 uploads) with every row at
+# ``ROW_BOUND_BYTES`` beside its item and a few key identifiers, or some 10,000 uploads of the
+# BLOB's own entries. One heavier than an eighth of it would be read each time instead.
 BUDGET_BYTES = 20 * 2**20
 # What a kept upload weighs beside its JSON, and one that does not read; and what its lookup
-# keys weigh in memory, with each key identifier's.
+# keys weigh in memory beside its AAID, with each key identifier's.
 _OVERHEAD_BYTES = 256
 _VERIFIER_KEYS_BYTES = 250
 _KEY_IDENTIFIER_BYTES = 61
@@ -51,6 +54,11 @@ _IDENTIFYING = frozenset({"entryId", "name", "id", "aaguid", "source", "storedFi
 # entry has (8 in MDS no. 302; 1 in the fixture snapshot): with more, a lookup by a chain reads
 # the upload again.
 KEY_IDENTIFIERS_BOUND = 64
+# No lookup asks for a key identifier of another length (a certificate's is its key's SHA-1), or for
+# an AAID longer than the line of a request gunicorn reads (4,094 bytes): an entry may hold 1 MiB of
+# either, and every listing holds what is kept of every upload, so neither is kept.
+_KEY_IDENTIFIER_LENGTH = 20
+_AAID_BOUND = 4_096
 # The shape of what an upload's info file keeps for its listings (``stored_form``). Bump it when
 # that shape, or what a row, an item or a lookup key holds, changes (a test pins one upload's):
 # an info file of another format is not read, and its upload is read and worked out instead.
@@ -73,13 +81,21 @@ class VerifierKeys:
     key_identifiers: tuple[bytes, ...] | None
 
 
+def _lookup_identifiers(identifiers: Iterable[bytes]) -> tuple[bytes, ...]:
+    return tuple(identifier for identifier in identifiers if len(identifier) == _KEY_IDENTIFIER_LENGTH)
+
+
+def _lookup_aaid(aaid: str | None) -> str | None:
+    return aaid if aaid is not None and len(aaid) <= _AAID_BOUND else None
+
+
 def verifier_keys(entry: MetadataBlobPayloadEntry) -> VerifierKeys:
     identifiers = tuple(entry.attestation_certificate_key_identifiers or ())
     return VerifierKeys(
         hides=mds_entries._extract_entry_aaguid(entry),
         aaguid=bytes(entry.aaguid) if entry.aaguid else None,
         revoked=not filter_revoked(entry),
-        key_identifiers=identifiers if len(identifiers) <= KEY_IDENTIFIERS_BOUND else None,
+        key_identifiers=_lookup_identifiers(identifiers) if len(identifiers) <= KEY_IDENTIFIERS_BOUND else None,
     )
 
 
@@ -136,14 +152,13 @@ def _source_info(item: mds_uploads.SessionMetadataItem) -> dict[str, Any]:
 def _cut_text(text: str, bound: int) -> str:
     """``text``, or as much of its start as weighs ``bound`` bytes as JSON with ``...``."""
 
-    weight, end = 0, None
-    for index, character in enumerate(text):
-        weight += len(json.dumps(character)) - 2
-        if end is None and weight > bound - 3:
-            end = index
-        if weight > bound:
-            return text[:end] + "..."
-    return text
+    def weight(end: int) -> int:
+        return len(json.dumps(text[:end])) - 2
+
+    # No character weighs less than a byte: past ``bound`` of them there is nothing to weigh.
+    if len(text) <= bound and weight(len(text)) <= bound:
+        return text
+    return text[: bisect.bisect_right(range(bound - 2), bound - 3, key=weight) - 1] + "..."
 
 
 def _cut_texts(value: Any, bound: int, *, in_lists: bool = False, in_list: bool = False) -> Any:
@@ -217,7 +232,7 @@ def _listed_upload(item: mds_uploads.SessionMetadataItem) -> ListedUpload:
         row=_bounded(row),
         icon_file=file[0] if file is not None else None,
         aaguid_key=aaguid_key,
-        aaid=aaid,
+        aaid=_lookup_aaid(aaid),
         verifier_keys=verifier_keys(item.entry),
     )
 
@@ -265,13 +280,13 @@ def _kept_from(upload: mds_uploads.StoredUpload, stored: dict[str, Any] | None) 
             hides=stored["hides"],
             aaguid=bytes.fromhex(aaguid) if aaguid is not None else None,
             revoked=stored["revoked"],
-            key_identifiers=tuple(bytes.fromhex(key) for key in identifiers) if identifiers is not None else None,
+            key_identifiers=_lookup_identifiers(map(bytes.fromhex, identifiers)) if identifiers is not None else None,
         )
     except (TypeError, ValueError):
         return None
     return ListedUpload(
         filename=upload.filename, mtime=upload.mtime, item=stored["item"], row=stored["row"],
-        icon_file=stored["icon_file"], aaguid_key=stored["aaguid_key"], aaid=stored["aaid"], verifier_keys=keys,
+        icon_file=stored["icon_file"], aaguid_key=stored["aaguid_key"], aaid=_lookup_aaid(stored["aaid"]), verifier_keys=keys,
     )
 
 
@@ -279,7 +294,7 @@ def _weight(upload: ListedUpload | None) -> int:
     if upload is None:
         return _OVERHEAD_BYTES
     identifiers = upload.verifier_keys.key_identifiers or ()
-    keys = _VERIFIER_KEYS_BYTES + _KEY_IDENTIFIER_BYTES * len(identifiers)
+    keys = _VERIFIER_KEYS_BYTES + sys.getsizeof(upload.aaid) + _KEY_IDENTIFIER_BYTES * len(identifiers)
     return _OVERHEAD_BYTES + len(json.dumps([upload.row, upload.item])) + keys
 
 

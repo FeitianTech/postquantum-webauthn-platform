@@ -9,6 +9,8 @@ import copy
 import hashlib
 import json
 import os
+import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -254,6 +256,52 @@ def test_an_upload_heavier_than_an_eighth_of_the_budget_is_worked_out_each_time(
     assert kept.get(("namespace", "broken.json"), ("v",)) == (True, None)
 
 
+def test_uploads_with_a_long_aaid_are_kept_within_the_budget():
+    # One character outside the BMP, and Python holds each of the text in four bytes.
+    aaid = "F" * 4_000 + "\U0001F511"
+    kept = listed_uploads.KeptUploads(budget=2 * 2**20)
+    for number in range(500):
+        kept.put(("namespace", f"{number}.json"), ("v",), replace(_kept(f"{number}.json"), aaid=aaid))
+
+    held = sum(kept.get(("namespace", f"{number}.json"), ("v",))[0] for number in range(500))
+    assert 0 < held * sys.getsizeof(aaid) <= kept.budget
+
+
+@pytest.mark.parametrize("saved", [_save_listed, mds_uploads.save_session_metadata_item], ids=["from-info", "worked-out"])
+def test_an_aaid_or_key_identifier_longer_than_any_looked_up_is_not_kept(visitor, saved):
+    real = "ab" * 20
+    entry = _entry_payload(aaguid="f1d0f1d0-0000-4000-8000-000000000001", description="Long")
+    saved({**entry, "aaid": "F" * 100_000, "attestationCertificateKeyIdentifiers": ["cd" * 100_000, real, "ef"]})
+
+    (upload,) = listed_uploads.list_uploads()
+
+    assert upload.aaid is None
+    assert upload.verifier_keys.key_identifiers == (bytes.fromhex(real),)
+
+
+@pytest.mark.parametrize("read", [
+    lambda saved, stored: listed_uploads._kept_from(stored, listed_uploads.stored_form(saved) | {"aaid": saved.payload["aaid"]}),
+    lambda saved, _stored: listed_uploads._listed_upload(saved),
+], ids=["from-info", "worked-out"])
+def test_an_aaid_as_long_as_a_request_can_ask_for_is_kept_and_one_longer_is_not(visitor, read):
+    def _aaid_kept(length: int) -> str | None:
+        saved = _save("AAID", aaid="F" * length)
+        return read(saved, mds_uploads.StoredUpload(saved.filename, saved.mtime, ((1, 1.0), (1, 1.0)))).aaid
+
+    assert _aaid_kept(4_096) == "F" * 4_096
+    assert _aaid_kept(4_097) is None
+
+
+def test_what_an_info_file_written_before_holds_of_a_long_aaid_is_not_kept(visitor):
+    saved = _save_listed(_entry_payload(aaguid="f1d0f1d0-0000-4000-8000-000000000001", description="Earlier"))
+    stored = mds_uploads.StoredUpload(saved.filename, saved.mtime, ((1, 1.0), (1, 1.0)))
+    earlier = {**listed_uploads.stored_form(saved), "aaid": "F" * 100_000, "key_identifiers": ["cd" * 100_000, "ab" * 20]}
+
+    kept = listed_uploads._kept_from(stored, earlier)
+
+    assert (kept.aaid, kept.verifier_keys.key_identifiers) == (None, (b"\xab" * 20,))
+
+
 def test_an_uploads_source_names_its_file_and_times():
     payload = _entry_payload(aaguid="AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA", description="Session metadata")
     item = mds_uploads.SessionMetadataItem(
@@ -306,6 +354,34 @@ def test_the_heaviest_row_a_statement_can_make_is_cut_to_its_bound():
     assert upload.row["name"].startswith("\U0001F511") and upload.row["name"].endswith("...")
     assert len(upload.row["keyProtectionList"]) == 16
     assert all(len(json.dumps(method)) <= 2 + 32 for method in upload.row["keyProtectionList"])
+
+
+def _cut_by_the_character(text: str, bound: int) -> str:
+    """``text`` cut as ``_cut_text`` says, each character weighed alone."""
+
+    weights = [len(json.dumps(character)) - 2 for character in text]
+    if sum(weights) <= bound:
+        return text
+    return text[: next(end for end in range(len(text) + 1) if sum(weights[: end + 1]) > bound - 3)] + "..."
+
+
+@settings(max_examples=300, deadline=None)
+@given(text=st.text(st.one_of(st.characters(), st.sampled_from('a"\\\n\x7f\u00e9\ud83d\udd11\U0001F511')), max_size=80), bound=st.sampled_from([32, 256]))
+def test_a_text_is_cut_to_its_weight_as_json(text, bound):
+    assert listed_uploads._cut_text(text, bound) == _cut_by_the_character(text, bound)
+    assert listed_uploads._cut_text("a" * 30 + text, 32) == _cut_by_the_character("a" * 30 + text, 32)
+
+
+@pytest.mark.parametrize("length", [250, 260, 100_000])
+def test_a_long_list_of_texts_is_not_weighed_a_character_at_a_time(monkeypatch, length):
+    weighed = []
+    dumps = json.dumps
+    monkeypatch.setattr(json, "dumps", lambda value: weighed.append(value) or dumps(value))
+
+    listed_uploads._cut_texts({"algorithmsList": ["x" * length] * 100}, 256)
+
+    assert len(weighed) <= 100 * 10
+    assert max(map(len, weighed), default=0) <= 256
 
 
 def test_a_row_still_too_heavy_once_its_texts_and_lists_are_cut_keeps_what_identifies_it():
