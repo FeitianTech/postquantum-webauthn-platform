@@ -242,7 +242,7 @@ def _listed_upload(item: mds_uploads.SessionMetadataItem) -> ListedUpload:
 
 def stored_form(item: mds_uploads.SessionMetadataItem) -> dict[str, Any]:
     """What a listing keeps of the upload ``item``, as its info file holds it when it is saved
-    (``uploads.save_session_metadata_item``): JSON that ``_kept_from`` reads back as the
+    (``uploads.prepare_upload``): JSON that ``_kept_from`` reads back as the
     ``ListedUpload`` worked out from the upload, its bytes as hex."""
 
     upload = _listed_upload(item)
@@ -376,6 +376,16 @@ def list_uploads(session_id: str | None = None) -> list[ListedUpload]:
     return list_namespace_uploads(session_id)[1]
 
 
+def uploaded_time(upload: ListedUpload) -> float:
+    """What places the upload among the others: the time its info gives, set in an upload's order
+    whichever entry is written first; for one without, when the store says it was written."""
+
+    try:
+        return datetime.fromisoformat(upload.item["source"]["uploadedAt"]).timestamp()
+    except (KeyError, ValueError):
+        return upload.mtime or 0
+
+
 def list_namespace_uploads(session_id: str | None = None) -> tuple[str, list[ListedUpload]]:
     """The visitor's namespace ('' without one) and its uploads, as ``list_uploads`` lists them."""
 
@@ -392,7 +402,7 @@ def list_namespace_uploads(session_id: str | None = None) -> tuple[str, list[Lis
                 KEPT.put((namespace, upload.filename), upload.version, listed_upload)
                 worked_out[upload.filename] = listed_upload
     listed = [found for upload in stored if (found := worked_out[upload.filename]) is not None]
-    listed.sort(key=lambda kept_upload: kept_upload.mtime or 0, reverse=True)
+    listed.sort(key=uploaded_time, reverse=True)
     return namespace, listed
 
 

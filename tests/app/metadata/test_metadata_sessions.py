@@ -4,12 +4,11 @@ import pytest
 from server.app import visitor_session
 from server.app.mds import cache as mds_cache
 from server.app.mds import effective as mds_effective
-from server.app.mds import uploads as mds_uploads
 from server.app.storage import cloud as storage_cloud
 from server.app.storage import common as storage_common
 from tests.app import visitor_namespace
 from tests.app.entry_app import entry_app
-from tests.app.metadata.upload_entries import minimal_entry
+from tests.app.metadata.upload_entries import minimal_entry, save_upload, saved_uploads
 
 
 @pytest.fixture
@@ -31,18 +30,18 @@ def test_session_metadata_is_isolated(session_metadata_env):
 
     with app.test_request_context("/"):
         first_session_id = visitor_session.ensure_id()
-        mds_uploads.save_session_metadata_item(minimal_entry("Session entry"))
-        items_for_first = mds_uploads.list_session_metadata_items()
+        save_upload(minimal_entry("Session entry"))
+        items_for_first = saved_uploads()
         assert len(items_for_first) == 1
 
     with app.test_request_context("/"):
-        assert mds_uploads.list_session_metadata_items() == []
+        assert saved_uploads() == []
         second_session_id = visitor_session.ensure_id()
         assert second_session_id != first_session_id
-        assert mds_uploads.list_session_metadata_items() == []
+        assert saved_uploads() == []
 
     with app.test_request_context("/", headers=visitor_namespace.header(app, first_session_id)):
-        items = mds_uploads.list_session_metadata_items()
+        items = saved_uploads()
         assert len(items) == 1
         assert items[0].payload["metadataStatement"]["description"] == "Session entry"
 
@@ -57,7 +56,6 @@ def test_resolve_effective_metadata_entry_accepts_hyphenated_aaguid(monkeypatch)
         "statusReports": [],
     }
 
-    monkeypatch.setattr(mds_uploads, "list_session_metadata_items", lambda: [])
     monkeypatch.setattr(
         mds_cache,
         "load_packaged_explorer_summary",

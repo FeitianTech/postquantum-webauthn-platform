@@ -82,16 +82,16 @@ def test_the_sweep_keeps_a_namespace_just_uploaded_to_by_its_marker(marker_write
 
 
 def test_an_upload_that_fails_part_way_leaves_its_namespace_marked_and_kept(marker_writes, client, monkeypatch):
-    save = mds_uploads.save_session_metadata_item
+    store = mds_uploads.store_upload
     saved = []
 
-    def _save_one_then_fail(*args, **kwargs):
+    def _store_one_then_fail(namespace, upload):
         if saved:
             raise RuntimeError("the store stopped")
-        saved.append(save(*args, **kwargs))
-        return saved[-1]
+        saved.append(upload)
+        return store(namespace, upload)
 
-    monkeypatch.setattr(mds_uploads, "save_session_metadata_item", _save_one_then_fail)
+    monkeypatch.setattr(mds_uploads, "store_upload", _store_one_then_fail)
     before = time.time() - 1
 
     assert _upload(client).status_code == 500

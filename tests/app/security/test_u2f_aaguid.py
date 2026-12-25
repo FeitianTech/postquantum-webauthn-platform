@@ -11,7 +11,6 @@ import pytest
 from cryptography import x509
 
 from server.app import visitor_session
-from server.app.mds import uploads as mds_uploads
 from server.app.mds import verifier as mds_verifier
 from tests.app.characterization import material
 from tests.app.characterization import (
@@ -19,6 +18,7 @@ from tests.app.characterization import (
 )
 from tests.app.entry_app import entry_app
 from tests.app.metadata import mds_fixture
+from tests.app.metadata.upload_entries import save_upload
 
 from . import test_attestation_statement_steps as statement_steps
 from .ceremony_helpers import Authenticator
@@ -81,7 +81,7 @@ def test_a_u2f_key_the_metadata_does_not_know_has_none_of_the_model_its_aaguid_n
 def test_metadata_a_visitor_uploaded_for_a_u2f_key_is_found_by_its_certificate(register, monkeypatch):
     monkeypatch.setattr(visitor_session, "current_id", lambda **_kwargs: "a" * 32)
     with entry_app().test_request_context():
-        mds_uploads.save_session_metadata_item(U2F_KEY)
+        save_upload(U2F_KEY)
 
     for summary in register(MODEL, MODELS):
         assert (summary["rootValid"], summary["metadata"]["source"]) == (True, "chain")

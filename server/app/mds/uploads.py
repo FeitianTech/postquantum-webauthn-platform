@@ -12,8 +12,8 @@ import logging
 import os
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from fido2.mds3 import MetadataBlobPayloadEntry
@@ -168,20 +168,26 @@ def refuse_past_quota(
         raise storage_common.StorageQuotaExceeded(413, _BYTES_PAST.format(size=size, limit=limit))
 
 
-def save_session_metadata_item(
+@dataclass(frozen=True)
+class PreparedUpload:
+    """An entry ready to be stored: its item, and what its file and its info file hold."""
+
+    item: SessionMetadataItem
+    entry_json: bytes
+    info_json: bytes
+
+
+def prepare_upload(
     raw_payload: Mapping[str, Any],
     *,
+    uploaded_at: datetime,
     original_filename: str | None = None,
     max_bytes: int | None = None,
     listed: Callable[[SessionMetadataItem], dict[str, Any]] | None = None,
-) -> SessionMetadataItem:
-    """Save an entry in the visitor's namespace, with its info file; with ``listed``, what it
-    gives of the upload (``listed_uploads.stored_form``) is kept in the info too, with the
-    entry's size, which ties it to this entry (``stored_listing``)."""
-
-    session_id = visitor_session.ensure_id()
-    # The upload marked the namespace once for all its entries (routes/mds.py).
-    directory = _session_metadata_directory(session_id)
+) -> PreparedUpload:
+    """An entry read and checked, nothing stored yet; with ``listed``, what it gives of the upload
+    (``listed_uploads.stored_form``) is kept in the info too, with the entry's size, which ties it
+    to this entry (``stored_listing``). ``uploaded_at`` places it among the namespace's uploads."""
 
     # Its objects and size first: an entry past either limit is refused before fido2 reads it.
     # Read from the bytes stored, as a listing reads it back (their keys sorted).
@@ -192,18 +198,26 @@ def save_session_metadata_item(
     info_payload: dict[str, Any] = {
         "original_filename": original_filename or None,
         "stored_filename": stored_filename,
-        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+        "uploaded_at": uploaded_at.isoformat(),
     }
     item = SessionMetadataItem(stored_filename, payload, legal_header, entry, mtime=None, **_info_names(info_payload))
     if listed is not None:
-        # Worked out before the entry is written: one whose listing cannot be is not stored.
         info_payload = {"listed": {**listed(item), "stored_bytes": len(json_payload)}, **info_payload}
+    # Compact, since it holds a row: its members in the order of their names, the row's in its own.
+    info_json = json.dumps(info_payload, separators=(",", ":")) + "\n"
+    return PreparedUpload(item, json_payload, info_json.encode("utf-8"))
 
+
+def store_upload(namespace: str, upload: PreparedUpload) -> None:
+    """Write the entry, then its info, without which it is listed all the same. Needs no request:
+    an upload stores several at a time."""
+
+    stored_filename = upload.item.filename
     try:
         session_metadata.write_file(
-            directory,
+            namespace,
             stored_filename,
-            json_payload,
+            upload.entry_json,
             content_type="application/json",
         )
     except Exception as exc:
@@ -212,27 +226,17 @@ def save_session_metadata_item(
         )
         raise RuntimeError("Failed to store uploaded metadata on the server.") from exc
 
-    # Compact, since it holds a row: its members in the order of their names, the row's in its own.
-    info_json = json.dumps(info_payload, separators=(",", ":")) + "\n"
-    info_filename = f"{stored_filename}{_SESSION_METADATA_INFO_SUFFIX}"
     try:
         session_metadata.write_file(
-            directory,
-            info_filename,
-            info_json.encode("utf-8"),
+            namespace,
+            f"{stored_filename}{_SESSION_METADATA_INFO_SUFFIX}",
+            upload.info_json,
             content_type="application/json",
         )
     except Exception as exc:
         logger.warning(
             "Failed to store session metadata info for %s: %s", stored_filename, exc
         )
-
-    try:
-        mtime = session_metadata.file_mtime(directory, stored_filename)
-    except Exception:
-        mtime = None
-
-    return replace(item, original_filename=original_filename or None, mtime=mtime)
 
 
 def _is_upload(name: str) -> bool:
@@ -308,13 +312,6 @@ def read_stored_upload(namespace: str, upload: StoredUpload, info: Mapping[str, 
     a metadata entry."""
 
     return _read_item(namespace, upload.filename, upload.mtime, info)
-
-
-def list_session_metadata_items(session_id: str | None = None) -> list[SessionMetadataItem]:
-    namespace, stored = list_stored_uploads(session_id)
-    items = [item for item in (read_stored_upload(namespace, upload) for upload in stored) if item is not None]
-    items.sort(key=lambda item: item.mtime or 0, reverse=True)
-    return items
 
 
 def load_session_metadata_item(stored_filename: str, session_id: str | None = None) -> SessionMetadataItem | None:

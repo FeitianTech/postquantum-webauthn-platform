@@ -238,7 +238,7 @@ def test_a_second_upload_is_told_to_try_again_while_one_is_read_and_taken_once_i
     mds_fixture_snapshot, client, monkeypatch
 ):
     monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
-    entry = ("entry.json", json.dumps(minimal_entry("Waiting")).encode())
+    entry = ("entry.json", json.dumps(minimal_entry("Waiting" * 10_000)).encode())
     assert mds_routes._UPLOADS_READ.acquire(blocking=False)
     try:
         refused = _posted(client, entry)
@@ -252,6 +252,17 @@ def test_a_second_upload_is_told_to_try_again_while_one_is_read_and_taken_once_i
     assert refused.get_json() == {"error": "The server is reading other metadata uploads: try again in a few seconds."}
     assert refused_cookie is None
     assert accepted.status_code == 200, accepted.get_json()
+
+
+def test_an_upload_of_a_length_not_given_waits_for_the_place_as_a_long_one(monkeypatch, visitor):
+    monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
+    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
+    try:
+        _response, status = _upload(monkeypatch, _Storage("small.json", b"{}"))
+    finally:
+        mds_routes._UPLOADS_READ.release()
+
+    assert status == 503
 
 
 def test_an_upload_that_fails_gives_its_place_back(monkeypatch, visitor):
@@ -476,12 +487,18 @@ class _Storage:
 def _upload(monkeypatch, *files):
     """Call the upload route with ``files`` as the request's files; its response and status."""
 
-    monkeypatch.setattr(mds_routes, "request", SimpleNamespace(files=_Files(files) if files else None))
+    monkeypatch.setattr(mds_routes, "request", SimpleNamespace(files=_Files(files) if files else None, content_length=None))
     with entry_app().app_context():
         result = mds_routes.api_upload_custom_metadata()
     if isinstance(result, tuple):
         return result
     return result, result.status_code
+
+
+def _prepared(original_filename: str) -> mds_uploads.PreparedUpload:
+    """An entry ready to be stored whose item, for ``two_entry_upload``'s serialiser, is what the answer shows."""
+
+    return mds_uploads.PreparedUpload({"originalFilename": original_filename}, b"{}", b"{}")
 
 
 @pytest.fixture
@@ -495,6 +512,8 @@ def two_entry_upload(monkeypatch, visitor):
 
     monkeypatch.setattr(mds_entries, "expand_metadata_entry_payloads", lambda _payload: [{"entry": 1}, {"entry": 2}])
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda _files: None)
+    monkeypatch.setattr(mds_uploads, "prepare_upload", lambda _payload, **options: _prepared(options["original_filename"]))
+    monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
     monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
@@ -577,18 +596,18 @@ def test_an_upload_whose_entries_do_not_read_is_refused_with_its_own_sentence_on
     ids=["refused", "value-error"],
 )
 def test_an_upload_keeps_the_entries_it_can_save_and_names_the_others(monkeypatch, two_entry_upload, raised, error):
-    def _save_item(entry_payload, original_filename=None, max_bytes=None, listed=None):
+    def _prepare(entry_payload, **options):
         if entry_payload.get("entry") == 1:
             raise raised
-        return {"storedFilename": "stored-2.json", "originalFilename": original_filename}
+        return _prepared(options["original_filename"])
 
-    monkeypatch.setattr(mds_uploads, "save_session_metadata_item", _save_item)
+    monkeypatch.setattr(mds_uploads, "prepare_upload", _prepare)
 
     response, status = _upload(monkeypatch, _Storage("mixed.json", b"{}"))
 
     payload = response.get_json()
     assert status == 200
-    assert payload["items"] == [{"storedFilename": "stored-2.json", "originalFilename": "mixed.json (entry 2)"}]
+    assert payload["items"] == [{"originalFilename": "mixed.json (entry 2)"}]
     assert payload["errors"] == [error]
     assert payload["custom"] == {"meta": {"customEntryCount": 1}, "entries": []}
     assert "snapshot" not in payload
@@ -597,8 +616,8 @@ def test_an_upload_keeps_the_entries_it_can_save_and_names_the_others(monkeypatc
 def test_an_upload_the_store_cannot_save_answers_500(monkeypatch, two_entry_upload):
     monkeypatch.setattr(
         mds_uploads,
-        "save_session_metadata_item",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("persistence down")),
+        "store_upload",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("persistence down")),
     )
 
     response, status = _upload(monkeypatch, _Storage("fatal.json", b"{}"))
@@ -610,11 +629,8 @@ def test_an_upload_the_store_cannot_save_answers_500(monkeypatch, two_entry_uplo
 def test_an_upload_without_a_file_name_is_named_metadata_json(monkeypatch, visitor):
     monkeypatch.setattr(mds_entries, "expand_metadata_entry_payloads", lambda payload: [payload])
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda _files: None)
-    monkeypatch.setattr(
-        mds_uploads,
-        "save_session_metadata_item",
-        lambda _payload, original_filename=None, max_bytes=None, listed=None: {"originalFilename": original_filename},
-    )
+    monkeypatch.setattr(mds_uploads, "prepare_upload", lambda _payload, **options: _prepared(options["original_filename"]))
+    monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
     monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
@@ -660,12 +676,13 @@ def test_a_file_is_queued_for_the_device_log_only_once_one_of_its_entries_saved(
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda files: queued.append(list(files)))
     monkeypatch.setattr(mds_entries, "expand_metadata_entry_payloads", lambda payload: [payload])
 
-    def _save_item(entry_payload, original_filename=None, max_bytes=None, listed=None):
+    def _prepare(entry_payload, **options):
         if entry_payload.get("refuse"):
             raise mds_entries.MetadataRefused("not kept")
-        return {"storedFilename": "stored.json", "originalFilename": original_filename}
+        return _prepared(options["original_filename"])
 
-    monkeypatch.setattr(mds_uploads, "save_session_metadata_item", _save_item)
+    monkeypatch.setattr(mds_uploads, "prepare_upload", _prepare)
+    monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
     monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
@@ -682,8 +699,8 @@ def test_an_upload_the_store_cannot_save_queues_nothing_for_the_device_log(monke
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda files: queued.append(list(files)))
     monkeypatch.setattr(
         mds_uploads,
-        "save_session_metadata_item",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("persistence down")),
+        "store_upload",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("persistence down")),
     )
 
     _response, status = _upload(monkeypatch, _Storage("fatal.json", b"{}"))
@@ -755,3 +772,30 @@ def test_an_upload_saved_or_deleted_while_a_long_list_is_read_is_answered_withou
     assert "custom" not in saved.get_json()
     assert deleted.get_json() == {"deleted": True}
     assert len(client.get("/api/mds/metadata/custom").get_json()["items"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("few", "many"),
+    [
+        ([minimal_entry("One")] * 10, [minimal_entry("One")] * 11),
+        ([_with_objects("One", 250)] * 2, [_with_objects("One", 250), _with_objects("Two", 251)]),
+    ],
+    ids=["entries", "objects"],
+)
+def test_a_small_upload_goes_on_beside_a_long_one_unless_it_holds_much(mds_fixture_snapshot, client, monkeypatch, few, many):
+    monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
+    few, many = {"entries": few}, {"entries": many}
+    assert max(len(json.dumps(content)) for content in (few, many)) < 60 * 1024
+
+    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
+    try:
+        beside = _posted(client, ("few.json", json.dumps(few).encode()))
+        refused = _posted(client, ("many.json", json.dumps(many).encode()))
+    finally:
+        mds_routes._UPLOADS_READ.release()
+
+    assert (beside.status_code, len(beside.get_json()["items"])) == (200, len(few["entries"]))
+    assert (refused.status_code, refused.headers["Retry-After"]) == (503, "5")
+    assert refused.get_json() == {"error": "The server is reading other metadata uploads: try again in a few seconds."}
+    assert len(client.get("/api/mds/metadata/custom").get_json()["items"]) == len(few["entries"])
+    assert _posted(client, ("many.json", json.dumps(many).encode())).status_code == 200

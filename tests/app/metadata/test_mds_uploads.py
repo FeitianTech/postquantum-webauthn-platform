@@ -16,6 +16,7 @@ from server.app.mds import entries as mds_entries
 from server.app.mds import uploads as mds_uploads
 from server.app.storage import common as storage_common
 from server.app.storage import session_metadata
+from tests.app.metadata.upload_entries import save_upload, saved_uploads
 
 SESSION = "session-a"
 STATEMENT = {"aaguid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "metadataStatement": {"description": "Uploaded"}}
@@ -54,15 +55,15 @@ def test_an_upload_whose_storage_cannot_be_prepared_fails(storage, in_request, m
     monkeypatch.setenv("FIDO_SERVER_SESSION_METADATA_DIR", str(tmp_path / "a-file"))
 
     with pytest.raises(RuntimeError, match="Failed to store uploaded metadata"):
-        mds_uploads.save_session_metadata_item(STATEMENT)
+        save_upload(STATEMENT)
 
 
 def test_a_statement_json_cannot_hold_is_refused(storage, in_request):
     with pytest.raises(ValueError, match="Metadata JSON contains unsupported types"):
-        mds_uploads.save_session_metadata_item({**STATEMENT, "extra": object()})
+        save_upload({**STATEMENT, "extra": object()})
 
 
-def test_an_upload_whose_info_cannot_be_written_or_time_read_is_still_saved(storage, in_request, monkeypatch):
+def test_an_upload_whose_info_cannot_be_written_is_still_saved(storage, in_request, monkeypatch):
     write_file = session_metadata.write_file
 
     def _payload_only(directory, filename, *args, **kwargs):
@@ -71,19 +72,18 @@ def test_an_upload_whose_info_cannot_be_written_or_time_read_is_still_saved(stor
         return write_file(directory, filename, *args, **kwargs)
 
     monkeypatch.setattr(session_metadata, "write_file", _payload_only)
-    monkeypatch.setattr(session_metadata, "file_mtime", _fail)
 
-    saved = mds_uploads.save_session_metadata_item(STATEMENT, original_filename="demo.json")
+    saved = save_upload(STATEMENT, original_filename="demo.json")
 
-    assert (saved.original_filename, saved.mtime) == ("demo.json", None)
-    assert [item.filename for item in mds_uploads.list_session_metadata_items(visitor_session.current_id())] == [saved.filename]
+    assert saved.original_filename == "demo.json"
+    assert [item.filename for item in saved_uploads(visitor_session.current_id())] == [saved.filename]
 
 
 @pytest.mark.parametrize("info", [None, "[]", "{not json"])
 def test_an_upload_without_a_readable_info_file_is_listed_without_its_names(storage, info):
     _stored(storage, info=info)
 
-    (item,) = mds_uploads.list_session_metadata_items(SESSION)
+    (item,) = saved_uploads(SESSION)
 
     assert (item.uploaded_at, item.original_filename) == (None, None)
 
@@ -95,7 +95,7 @@ def test_an_info_file_that_cannot_be_read_is_none(storage, monkeypatch):
         session_metadata, "read_file", lambda directory, name: _fail() if name.endswith(".meta.json") else read_file(directory, name)
     )
 
-    (item,) = mds_uploads.list_session_metadata_items(SESSION)
+    (item,) = saved_uploads(SESSION)
 
     assert item.original_filename is None
 
@@ -104,7 +104,7 @@ def test_uploads_listed_have_the_times_their_listing_gives_and_one_read_by_name_
     stored = _stored(storage)
     monkeypatch.setattr(session_metadata, "file_mtime", _fail)
 
-    (item,) = mds_uploads.list_session_metadata_items(SESSION)
+    (item,) = saved_uploads(SESSION)
 
     assert item.mtime == os.path.getmtime(storage / SESSION / stored)
     # One upload read by its name asks the store for its time, and goes without one it cannot have.
@@ -152,7 +152,7 @@ def test_an_upload_reads_as_none_without_a_namespace_or_when_it_is_no_entry(stor
 def test_a_namespace_that_is_not_one_lists_nothing(storage):
     _stored(storage)
 
-    assert mds_uploads.list_session_metadata_items("../escape") == []
+    assert saved_uploads("../escape") == []
 
 
 def test_a_namespace_whose_uploads_cannot_be_listed_raises_rather_than_listing_none(storage, monkeypatch):
@@ -163,7 +163,7 @@ def test_a_namespace_whose_uploads_cannot_be_listed_raises_rather_than_listing_n
     (storage / SESSION).write_text("")
 
     with pytest.raises(storage_common.StorageReadError):
-        mds_uploads.list_session_metadata_items(SESSION)
+        saved_uploads(SESSION)
 
 
 def test_deleting_from_a_namespace_that_is_not_one_or_cannot_be_read_deletes_nothing(storage, monkeypatch):
@@ -253,7 +253,7 @@ def test_session_metadata_item_lifecycle_save_list_serialize_delete(metadata_loc
 
     with app.test_request_context("/"):
         visitor_session.ensure_id()
-        saved = mds_uploads.save_session_metadata_item(
+        saved = save_upload(
             _sample_payload("Lifecycle test"),
             original_filename="custom.json",
         )
@@ -261,7 +261,7 @@ def test_session_metadata_item_lifecycle_save_list_serialize_delete(metadata_loc
         assert saved.filename.endswith(".json")
         assert saved.original_filename == "custom.json"
 
-        listed = mds_uploads.list_session_metadata_items()
+        listed = saved_uploads()
         assert len(listed) == 1
         assert listed[0].payload["metadataStatement"]["description"] == "Lifecycle test"
 
@@ -270,10 +270,10 @@ def test_session_metadata_item_lifecycle_save_list_serialize_delete(metadata_loc
         assert serialized["source"]["originalFilename"] == "custom.json"
 
         assert mds_uploads.delete_session_metadata_item(listed[0].filename) is True
-        assert mds_uploads.list_session_metadata_items() == []
+        assert saved_uploads() == []
 
 
-def test_save_session_metadata_item_surfaces_storage_failures(metadata_local_env, monkeypatch):
+def test_an_upload_the_store_cannot_write_fails(metadata_local_env, monkeypatch):
     app = metadata_local_env
 
     calls = []
@@ -287,12 +287,12 @@ def test_save_session_metadata_item_surfaces_storage_failures(metadata_local_env
     with app.test_request_context("/"):
         visitor_session.ensure_id()
         with pytest.raises(RuntimeError, match="Failed to store uploaded metadata"):
-            mds_uploads.save_session_metadata_item(_sample_payload("broken"))
+            save_upload(_sample_payload("broken"))
 
     assert calls == ["write"]
 
 
-def test_list_session_metadata_items_skips_invalid_payloads_and_returns_valid_entries(metadata_local_env):
+def test_uploads_that_do_not_read_are_passed_over_and_the_others_read(metadata_local_env):
     app = metadata_local_env
 
     with app.test_request_context("/"):
@@ -318,7 +318,7 @@ def test_list_session_metadata_items_skips_invalid_payloads_and_returns_valid_en
             content_type="application/json",
         )
 
-        items = mds_uploads.list_session_metadata_items()
+        items = saved_uploads()
 
     assert len(items) == 1
     assert items[0].payload["metadataStatement"]["description"] == "valid"
@@ -405,7 +405,7 @@ def test_an_entry_stored_in_more_than_its_limit_is_refused_and_not_counted(stora
 
 def test_an_entry_past_its_limit_is_refused_before_anything_is_written(storage, in_request):
     with pytest.raises(mds_entries.MetadataRefused):
-        mds_uploads.save_session_metadata_item(STATEMENT, max_bytes=16)
+        save_upload(STATEMENT, max_bytes=16)
 
     assert list(storage.rglob("*.json")) == []
 
@@ -432,7 +432,7 @@ def test_an_entry_stored_with_more_objects_than_an_upload_may_hold_now_still_loa
 
     assert loaded is not None
     assert len(loaded.entry.status_reports) == 598
-    assert [item.filename for item in mds_uploads.list_session_metadata_items(SESSION)] == [stored]
+    assert [item.filename for item in saved_uploads(SESSION)] == [stored]
 
 
 def test_deleting_the_last_upload_keeps_the_namespace_for_the_sweep(storage):

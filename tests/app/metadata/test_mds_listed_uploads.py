@@ -26,7 +26,7 @@ from server.app.mds import explorer_files, listed_uploads, verifier
 from server.app.mds import uploads as mds_uploads
 from server.app.storage import common as storage_common
 from server.app.storage import session_metadata
-from tests.app.metadata.upload_entries import _entry_payload
+from tests.app.metadata.upload_entries import _entry_payload, save_upload
 from tests.app.storage import fake_gcs
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"listed icon" * 4
@@ -36,13 +36,13 @@ PNG_ICON = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
 def _save(description: str, **fields):
     """Save an upload as releases before its info kept its listing did."""
 
-    return mds_uploads.save_session_metadata_item({"metadataStatement": {"description": description}, **fields})
+    return save_upload({"metadataStatement": {"description": description}, **fields})
 
 
 def _save_listed(raw: dict, **options):
     """Save an upload as the upload route does: its listing kept in its info."""
 
-    return mds_uploads.save_session_metadata_item(raw, listed=listed_uploads.stored_form, **options)
+    return save_upload(raw, listed=listed_uploads.stored_form, **options)
 
 
 def _write(namespace: str, name: str, description: str) -> Path:
@@ -270,7 +270,7 @@ def test_uploads_with_a_long_aaid_are_kept_within_the_budget():
     assert 0 < held * sys.getsizeof(aaid) <= kept.budget
 
 
-@pytest.mark.parametrize("saved", [_save_listed, mds_uploads.save_session_metadata_item], ids=["from-info", "worked-out"])
+@pytest.mark.parametrize("saved", [_save_listed, save_upload], ids=["from-info", "worked-out"])
 def test_an_aaid_or_key_identifier_longer_than_any_looked_up_is_not_kept(visitor, saved):
     real = "ab" * 20
     entry = _entry_payload(aaguid="f1d0f1d0-0000-4000-8000-000000000001", description="Long")
@@ -729,8 +729,10 @@ def test_uploads_whose_info_keeps_nothing_are_read_and_worked_out_one_after_anot
 
 
 def test_a_listing_is_in_the_order_of_its_uploads_whichever_is_read_first(store_calls, monkeypatch):
-    # All written at one time, so in the order of their names; the first is read last.
-    saved = sorted(_save_listed(_aaguid_entry(number)).filename for number in range(6))
+    # Without a time of their own and all written at one, so in the order of their names; the first is read last.
+    saved = [f"{number:032d}.json" for number in range(6)]
+    for name in saved:
+        session_metadata.write_file(visitor_session.ensure_id(), name, json.dumps(_aaguid_entry(1)).encode())
     listing = [mds_uploads.StoredUpload(name, 1_800_000_000.0, ((1, 1.0), (1, 1.0))) for name in saved]
     monkeypatch.setattr(mds_uploads, "list_stored_uploads", lambda _session=None: (visitor_session.current_id(), listing))
     monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())

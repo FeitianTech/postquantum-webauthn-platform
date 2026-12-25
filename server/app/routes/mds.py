@@ -6,11 +6,13 @@ Every route that reads the snapshot waits for a provisioning under way
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
@@ -24,6 +26,7 @@ from ..mds import entries as mds_entries
 from ..mds import listed_uploads as mds_listed_uploads
 from ..mds import provisioning as mds_provisioning
 from ..mds import uploads as mds_uploads
+from ..storage import common as storage_common
 from ..storage import github_mirror, session_metadata
 from ..storage.common import StorageReadError
 from ..webauthn.attestation import certificates as attestation_certificates
@@ -52,6 +55,11 @@ _ICON_CACHE_CONTROL = "private, max-age=31536000, immutable"
 _UPLOADS_READ = threading.BoundedSemaphore(1)
 _UPLOAD_WAIT_SECONDS = 2
 _UPLOAD_RETRY_AFTER_SECONDS = 5
+# An upload within all three takes little memory and some 0.1 s of processor, and needs no place, so
+# that it goes on beside a long one: 541 of FIDO's 561 entries fit such a body alone.
+_SMALL_UPLOAD_BYTES = 64 * 1024
+_FEW_ENTRIES = 10
+_FEW_OBJECTS = 500
 _UPLOADS_BUSY = "The server is reading other metadata uploads: try again in a few seconds."
 
 
@@ -208,7 +216,11 @@ class _UploadedFile(NamedTuple):
     values: int
 
 
-def _read_uploaded_file(storage: Any, max_values: int) -> tuple[_UploadedFile | None, str | None]:
+# A file of an upload as read, or the sentence that refuses it.
+_ReadFile = tuple[_UploadedFile | None, str | None]
+
+
+def _read_uploaded_file(storage: Any, max_values: int) -> _ReadFile:
     """One file of an upload, read and expanded into its entries; or the sentence that refuses it.
 
     Its JSON holds at most ``max_values`` values. A sentence is the app's own (``MetadataRefused``)
@@ -250,51 +262,99 @@ def _read_uploaded_file(storage: Any, max_values: int) -> tuple[_UploadedFile | 
     return _UploadedFile(trimmed, raw_bytes, list(entry_payloads), values), None
 
 
-def _save_uploaded_file(uploaded: _UploadedFile, saved_items: list[Any], errors: list[str]) -> Any | None:
-    """Save one read file's entries; the 500 to answer when the store fails."""
+def _read_files(file_entries: list[Any]) -> list[_ReadFile]:
+    """The files of one upload, whose JSON is held to its limits together."""
 
-    for index, entry_payload in enumerate(uploaded.entries, start=1):
-        display_name = uploaded.name if len(uploaded.entries) == 1 else f"{uploaded.name} (entry {index})"
+    read_files: list[_ReadFile] = []
+    values_left = request_limits.MAX_METADATA_UPLOAD_VALUES
+    for storage in file_entries:
+        uploaded, refusal = _read_uploaded_file(storage, values_left)
+        if uploaded is not None:
+            values_left -= uploaded.values
+        read_files.append((uploaded, refusal))
+    return read_files
 
-        try:
-            item = mds_uploads.save_session_metadata_item(
-                entry_payload,
-                original_filename=display_name,
-                max_bytes=current_app.config[request_limits.METADATA_ENTRY_LIMIT_KEY],
-                listed=mds_listed_uploads.stored_form,
-            )
-        except mds_entries.MetadataRefused as exc:
-            errors.append(f"{display_name}: {exc}")
-            continue
-        except ValueError as exc:
-            logger.info("Could not save the uploaded entry %s", display_name, exc_info=exc)
-            errors.append(f"{display_name}: {mds_entries.UNREADABLE_ENTRY}")
-            continue
-        except RuntimeError as exc:
-            logger.info("Could not store the uploaded entry %s", display_name, exc_info=exc)
-            return jsonify({"error": _STORE_FAILED}), 500
 
-        saved_items.append(mds_uploads.serialize_session_metadata_item(item))
-    return None
+class _Entry(NamedTuple):
+    """One entry of an upload ready to be stored: the place of its file, the name it is shown under."""
+
+    file: int
+    display_name: str
+    upload: mds_uploads.PreparedUpload
+
+
+def _prepared_entries(read_files: list[_ReadFile], errors_by_file: list[list[str]]) -> Iterator[_Entry]:
+    """The entries of an upload's files, each read and checked as it is asked for; the sentence of
+    one refused is added to its file's."""
+
+    max_bytes = current_app.config[request_limits.METADATA_ENTRY_LIMIT_KEY]
+    # A microsecond apart, in the upload's order: they are stored several at a time, in no order.
+    uploaded_at = datetime.now(timezone.utc)
+    for file, (uploaded, _refusal) in enumerate(read_files):
+        entries = uploaded.entries if uploaded is not None else []
+        for index, entry_payload in enumerate(entries, start=1):
+            display_name = uploaded.name if len(entries) == 1 else f"{uploaded.name} (entry {index})"
+            uploaded_at += timedelta(microseconds=1)
+            try:
+                upload = mds_uploads.prepare_upload(
+                    entry_payload,
+                    uploaded_at=uploaded_at,
+                    original_filename=display_name,
+                    max_bytes=max_bytes,
+                    listed=mds_listed_uploads.stored_form,
+                )
+            except mds_entries.MetadataRefused as exc:
+                errors_by_file[file].append(f"{display_name}: {exc}")
+            except ValueError as exc:
+                logger.info("Could not save the uploaded entry %s", display_name, exc_info=exc)
+                errors_by_file[file].append(f"{display_name}: {mds_entries.UNREADABLE_ENTRY}")
+            else:
+                yield _Entry(file, display_name, upload)
+
+
+def _store_entry(namespace: str, entry: _Entry) -> tuple[_Entry, RuntimeError | None]:
+    """The entry, with why it could not be stored if it could not."""
+
+    try:
+        mds_uploads.store_upload(namespace, entry.upload)
+    except RuntimeError as exc:
+        return entry, exc
+    return entry, None
+
+
+class _NoUploadPlace(Exception):
+    """A long upload that found no place while another was read."""
+
+
+@contextlib.contextmanager
+def _upload_place() -> Iterator[None]:
+    if not _UPLOADS_READ.acquire(timeout=_UPLOAD_WAIT_SECONDS):
+        raise _NoUploadPlace()
+    try:
+        yield
+    finally:
+        _UPLOADS_READ.release()
 
 
 @bp.route("/api/mds/metadata/upload", methods=["POST"])
 @mds_provisioning.waits_for_the_snapshot
 def api_upload_custom_metadata():
-    # The place is taken before the body is read, where an upload's memory starts, and given
-    # back once its answer is built.
-    if not _UPLOADS_READ.acquire(timeout=_UPLOAD_WAIT_SECONDS):
+    try:
+        with contextlib.ExitStack() as held:
+            return _read_and_save_upload(held)
+    except _NoUploadPlace:
         response = jsonify({"error": _UPLOADS_BUSY})
         response.status_code = 503
         response.headers["Retry-After"] = str(_UPLOAD_RETRY_AFTER_SECONDS)
         return response
-    try:
-        return _read_and_save_upload()
-    finally:
-        _UPLOADS_READ.release()
 
 
-def _read_and_save_upload():
+def _read_and_save_upload(held: contextlib.ExitStack):
+    # The place is taken before the body is read, where an upload's memory starts, and given
+    # back once its answer is built. A small body needs none until it proves to hold much.
+    small = 0 < (request.content_length or 0) <= _SMALL_UPLOAD_BYTES
+    if not small:
+        held.enter_context(_upload_place())
     # Its own limit, before the body is read: the whole MDS metadata (config/request_limits.py).
     request.max_content_length = current_app.config[METADATA_UPLOAD_LIMIT_KEY]
     namespace = visitor_session.ensure_id()
@@ -304,14 +364,10 @@ def _read_and_save_upload():
         return jsonify({"items": [], "errors": ["No JSON files were provided."]}), 400
 
     # Every file is read before any is saved; each file's sentences stay in its place.
-    read_files = []
-    values_left = request_limits.MAX_METADATA_UPLOAD_VALUES
-    for storage in file_entries:
-        uploaded, refusal = _read_uploaded_file(storage, values_left)
-        values_left -= uploaded.values if uploaded is not None else 0
-        read_files.append((uploaded, refusal))
-    errors_by_file = [[refusal] if refusal is not None else [] for _uploaded, refusal in read_files]
+    read_files = _read_files(file_entries)
     upload_entries = [entry for uploaded, _refusal in read_files if uploaded is not None for entry in uploaded.entries]
+    if small and (len(upload_entries) > _FEW_ENTRIES or mds_entries.object_count(upload_entries) > _FEW_OBJECTS):
+        held.enter_context(_upload_place())
     # Past the namespace's quota nothing is saved or queued (StorageQuotaExceeded: routes/errors.py).
     mds_uploads.refuse_past_quota(
         namespace,
@@ -323,23 +379,33 @@ def _read_and_save_upload():
         # Its last access is marked once, before any entry is saved, not with each entry: Cloud
         # Storage takes about one write a second to one object name.
         session_metadata.ensure_session(namespace)
+    del upload_entries
+    return _save_upload(namespace, read_files)
 
+
+def _save_upload(namespace: str, read_files: list[_ReadFile]):
+    """Store the entries of an upload's files, several at a time, and answer it; the 500 when the
+    store fails for one: those stored by then stay."""
+
+    errors_by_file = [[refusal] if refusal is not None else [] for _uploaded, refusal in read_files]
     saved_items: list[Any] = []
-    logged: list[tuple[str, bytes]] = []
-    for (uploaded, _refusal), file_errors in zip(read_files, errors_by_file, strict=True):
-        if uploaded is not None:
-            saved_before = len(saved_items)
-            failure = _save_uploaded_file(uploaded, saved_items, file_errors)
+    saved_files: set[int] = set()
+    prepared = _prepared_entries(read_files, errors_by_file)
+    with storage_common.calls_in_order(lambda entry: _store_entry(namespace, entry), prepared) as stored:
+        for entry, failure in stored:
             if failure is not None:
-                return failure
-            if len(saved_items) > saved_before:
-                logged.append((uploaded.name, uploaded.raw_bytes))
+                logger.info("Could not store the uploaded entry %s", entry.display_name, exc_info=failure)
+                return jsonify({"error": _STORE_FAILED}), 500
+            saved_items.append(mds_uploads.serialize_session_metadata_item(entry.upload.item))
+            saved_files.add(entry.file)
 
     # A file one of whose entries was saved is queued, whole, for the device log (never in this
     # request's time); a file none of whose entries was saved is not, nor one over the log's cap.
-    github_mirror.queue_uploaded_metadata_files(logged)
-    # The upload's bytes and entries go before the answer reads the namespace's rows back.
-    del read_files, uploaded, logged
+    github_mirror.queue_uploaded_metadata_files(
+        [(uploaded.name, uploaded.raw_bytes) for file, (uploaded, _refusal) in enumerate(read_files) if file in saved_files]
+    )
+    # The upload's bytes and entries go before the answer is built.
+    read_files.clear()
     return _upload_answer(saved_items, [error for file_errors in errors_by_file for error in file_errors])
 
 

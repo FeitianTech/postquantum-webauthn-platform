@@ -82,6 +82,10 @@ rewritten. A registration still reads the entry it finds from the upload itself.
 `/api/mds/metadata/explorer/full`, which an earlier release's page asks for every row,
 answers `410` with a sentence telling it to reload.
 
+An upload stores its entries several at a time, so what orders a visitor's uploads, and says
+which of two of one AAGUID is the newest, is the time in the info file, set in the upload's
+order (the store's own time for an upload whose info gives none).
+
 A list reads what is not kept several files at a time, and one request at a time in a
 process reads more than 50: another waits 2 s, then answers `503` with `Retry-After`. An
 upload or a delete then answers without `custom`, and the page asks for the rows itself.

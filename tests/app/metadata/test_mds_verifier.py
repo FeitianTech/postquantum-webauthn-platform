@@ -29,10 +29,10 @@ from server.app.mds import cache as mds_cache
 from server.app.mds import entries as mds_entries
 from server.app.mds import files as mds_files
 from server.app.mds import listed_uploads
-from server.app.mds import uploads as mds_uploads
 from server.app.mds import verifier as mds_verifier
 from server.app.storage import session_metadata
 from tests.app.metadata.cache_locks import FillingLock
+from tests.app.metadata.upload_entries import save_upload
 
 PACKAGED = "f1d0f1d0-0000-4000-8000-000000000001"
 OTHER = "0badc0de-0000-4000-8000-000000000001"
@@ -234,7 +234,7 @@ def test_a_verifier_built_while_this_thread_waited_for_the_lock_is_the_one_used(
 
 
 def _upload(aaguid: str, description: str):
-    return mds_uploads.save_session_metadata_item({"aaguid": aaguid, "metadataStatement": {"description": description, "aaguid": aaguid}})
+    return save_upload({"aaguid": aaguid, "metadataStatement": {"description": description, "aaguid": aaguid}})
 
 
 def test_the_snapshots_verifier_is_kept_for_its_file_and_trusts_its_entries(visitor, mds_fixture_snapshot):

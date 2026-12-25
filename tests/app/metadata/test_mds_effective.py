@@ -20,6 +20,7 @@ from server.app.mds import explorer_files, statement_fields
 from server.app.mds import files as mds_files
 from server.app.mds import uploads as mds_uploads
 from server.app.storage import session_metadata
+from tests.app.metadata.upload_entries import save_upload
 
 PACKAGED = "f1d0f1d0-0000-4000-8000-000000000001"
 PACKAGED_AAID = "F1D0#0012"
@@ -31,11 +32,11 @@ def _upload(description: str, aaguid: str | None = None):
     raw = {"metadataStatement": {"description": description}}
     if aaguid:
         raw["aaguid"] = aaguid
-    return mds_uploads.save_session_metadata_item(raw)
+    return save_upload(raw)
 
 
 def _upload_statement(description: str, **statement):
-    return mds_uploads.save_session_metadata_item({"metadataStatement": {"description": description, **statement}})
+    return save_upload({"metadataStatement": {"description": description, **statement}})
 
 
 def test_the_custom_entries_are_the_uploads_alone_with_the_counts_of_the_list_they_make(visitor, mds_fixture_snapshot):

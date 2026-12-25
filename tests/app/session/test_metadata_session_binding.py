@@ -21,7 +21,7 @@ from server.app.storage import cloud as storage_cloud
 from server.app.storage import common as storage_common
 from tests.app import visitor_namespace
 from tests.app.entry_app import entry_app
-from tests.app.metadata.upload_entries import minimal_entry
+from tests.app.metadata.upload_entries import minimal_entry, save_upload, saved_uploads
 
 COOKIE_SALT = "fido.mds.session-cookie.v1"
 
@@ -56,7 +56,7 @@ def _seed_victim(app, mds_uploads, namespace: str) -> str:
     """Upload a statement into ``namespace``: the name it is stored under."""
 
     with app.test_request_context("/", headers=visitor_namespace.header(app, namespace)):
-        return mds_uploads.save_session_metadata_item(minimal_entry("victim secret entry")).filename
+        return save_upload(minimal_entry("victim secret entry")).filename
 
 
 def _custom_items(app, cookie_value=None):
@@ -88,7 +88,7 @@ def test_forged_plaintext_cookie_cannot_reach_another_namespace(session_env):
     _seed_victim(app, mds_uploads, "victim-namespace")
 
     with app.test_request_context("/", headers=visitor_namespace.header(app, "victim-namespace")):
-        assert len(mds_uploads.list_session_metadata_items()) == 1
+        assert len(saved_uploads()) == 1
 
     # The attacker names the victim's namespace directly.
     assert _custom_items(app, "victim-namespace") == []
@@ -103,10 +103,10 @@ def test_forged_cookie_cannot_write_into_another_namespace(session_env):
     ):
         attacker_namespace = visitor_session.ensure_id()
         assert attacker_namespace != "victim-namespace"
-        mds_uploads.save_session_metadata_item(minimal_entry("attacker entry"))
+        save_upload(minimal_entry("attacker entry"))
 
     with app.test_request_context("/", headers=visitor_namespace.header(app, "victim-namespace")):
-        items = mds_uploads.list_session_metadata_items()
+        items = saved_uploads()
     assert len(items) == 1
     assert items[0].payload["metadataStatement"]["description"] == "victim secret entry"
 
