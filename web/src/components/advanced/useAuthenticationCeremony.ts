@@ -4,7 +4,7 @@ import { useSavedCredentials } from '@/components/credentials/useSavedCredential
 import { useToast } from '@/components/ui/Toast';
 import type { CeremonyResultInput } from '@/logic/shared/ceremony-result.js';
 import {
-  ADVANCED_ASSERTION_TEXT,
+  advancedAuthenticatedMessage,
   advancedAuthenticationFailureText,
   authenticateAdvancedCredential,
 } from '@/logic/advanced/authentication/ceremony.js';
@@ -59,7 +59,8 @@ export function useAuthenticationCeremony(request: AuthenticationRequest) {
         return;
       }
 
-      toast({ tone: 'success', message: ADVANCED_ASSERTION_TEXT.authenticated });
+      const message = advancedAuthenticatedMessage(outcome.answer);
+      toast({ tone: message.tone, message: message.text });
       setResult(outcome.result);
       const { authenticatedCredentialId, signCount } = outcome.answer;
       if (authenticatedCredentialId) {

@@ -40,7 +40,7 @@ export function answerFindings(answer) {
 /**
  * Whether there is a finding to show.
  * @param {AttestationFindings | null | undefined} findings
- * @returns {boolean}
+ * @returns {findings is AttestationFindings}
  */
 export function hasFindings(findings) {
     return Boolean(findings && (findings.errors.length || findings.warnings.length));

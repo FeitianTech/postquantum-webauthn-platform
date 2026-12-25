@@ -20,6 +20,11 @@ from . import parsing
 
 _CREDENTIAL_FIELDS = ("__storedCredentials", "storedCredentials", "credentials")
 
+UNREADABLE_CREDENTIALS = (
+    "None of the saved credentials sent with this authentication could be read. "
+    "Please register a credential and try again."
+)
+
 
 def credential_list_input(data: Mapping[str, Any]) -> list[Any] | None:
     """The first credential list the request carries, under any of its accepted names."""
@@ -175,15 +180,7 @@ def restore_complete_credentials(data: Mapping[str, Any]) -> tuple[list[dict[str
 
     if not stored_records:
         if isinstance(raw_credentials_input, list) and raw_credentials_input:
-            return [], (
-                {
-                    "error": (
-                        "None of the saved credentials sent with this authentication could be read. "
-                        "Please register a credential and try again."
-                    )
-                },
-                400,
-            )
+            return [], ({"error": UNREADABLE_CREDENTIALS}, 400)
         return [], ({"error": "No credentials found"}, 404)
 
     return stored_records, None

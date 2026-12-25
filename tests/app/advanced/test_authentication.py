@@ -284,6 +284,12 @@ def test_a_complete_that_sends_no_credentials_finds_none_whatever_its_begin_was_
     assert response.get_json()["error"] == "No credentials found"
 
 
+UNREADABLE = (
+    "None of the saved credentials sent with this authentication could be read. "
+    "Please register a credential and try again."
+)
+
+
 def test_a_complete_whose_sent_credentials_cannot_be_read_says_so():
     authenticator = Authenticator()
     client = entry_app().test_client()
@@ -292,10 +298,17 @@ def test_a_complete_whose_sent_credentials_cannot_be_read_says_so():
     response = complete(client, ["unparseable"], assertion_payload(authenticator, challenge=CHALLENGE, counter=7))
 
     assert response.status_code == 400
-    assert response.get_json()["error"] == (
-        "None of the saved credentials sent with this authentication could be read. "
-        "Please register a credential and try again."
-    )
+    assert response.get_json()["error"] == UNREADABLE
+
+
+@pytest.mark.parametrize(
+    ("credentials", "error"),
+    [(["unparseable"], UNREADABLE), ([], "No credentials detected. Please register a credential first.")],
+)
+def test_a_begin_tells_saved_credentials_it_cannot_read_from_none(credentials, error):
+    response = begin(entry_app().test_client(), credentials)
+
+    assert (response.status_code, response.get_json()) == (404, {"error": error})
 
 
 def test_begin_gives_the_browser_the_requests_hints():

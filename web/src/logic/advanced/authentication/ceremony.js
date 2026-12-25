@@ -9,7 +9,7 @@ import { getAssertion, parseRequestOptions, requireNativeJson } from '../../shar
 import { FailedResponseError, readFailedResponse } from '../../shared/failed-response.js';
 import { answerFindings } from '../../shared/registration-findings.js';
 import { securityErrorText } from '../../shared/security-error.js';
-import { ADVANCED_CEREMONY_TEXT } from '../registration/ceremony.js';
+import { ADVANCED_CEREMONY_TEXT, findingsNote } from '../registration/ceremony.js';
 
 /** @import { CeremonyResultInput } from '../../shared/ceremony-result.js' */
 
@@ -56,6 +56,17 @@ export function advancedAuthenticationFailureText(error) {
         message = securityErrorText(error);
     }
     return `Advanced authentication failed: ${message}`;
+}
+
+/**
+ * An authentication's success message, and its tone: a warning when it has findings, as a registration's is.
+ * @param {AuthenticationAnswer} answer
+ * @returns {{ text: string, tone: 'success' | 'warning' }}
+ */
+export function advancedAuthenticatedMessage(answer) {
+    const text = ADVANCED_ASSERTION_TEXT.authenticated;
+    const [note] = findingsNote(answer);
+    return note ? { text: `${text} ${note}`, tone: 'warning' } : { text, tone: 'success' };
 }
 
 /**

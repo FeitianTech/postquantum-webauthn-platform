@@ -387,7 +387,8 @@ describe('an authentication', () => {
 
     await userEvent.click(button('Assert Credential'));
 
-    expect(await screen.findByText('Advanced authentication successful!')).toBeInTheDocument();
+    const toast = await screen.findByText('Advanced authentication successful! See Verification findings for its errors.');
+    expect(toast.closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
     expect(result()!.querySelector('[data-row="User handle"]')).toHaveTextContent('mismatch Not the saved credential\'s.');
     expect(
       await within(result()!).findByText('The user handle the authenticator returned is not the one the credential was registered with'),

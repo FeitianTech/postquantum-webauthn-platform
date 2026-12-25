@@ -72,9 +72,12 @@ def advanced_authenticate_begin():
         return jsonify({"error": client_credentials.TOO_MANY_CREDENTIALS}), 400
     stored_records = parsing._parse_client_supplied_credentials(raw_credentials_input)
     if not stored_records:
-        return jsonify(
-            {"error": "No credentials detected. Please register a credential first."},
-        ), 404
+        error = (
+            assertion_credentials.UNREADABLE_CREDENTIALS
+            if raw_credentials_input
+            else "No credentials detected. Please register a credential first."
+        )
+        return jsonify({"error": error}), 404
 
     credentials_for_begin, resident_records, listed = assertion_credentials.select_begin_credentials(
         stored_records, public_key, allowed_attachment_values

@@ -170,8 +170,8 @@ function textWarnings(json) {
         : [];
 }
 
-// What the toast adds of the attestation's findings: whether any is an error, and where they are listed.
-function findingsNote(answer) {
+// What a ceremony's toast adds of its findings: whether any is an error, and where they are listed.
+export function findingsNote(answer) {
     const { errors, warnings } = answerFindings(answer);
     if (errors.length) {
         return [ADVANCED_CEREMONY_TEXT.findingErrors];

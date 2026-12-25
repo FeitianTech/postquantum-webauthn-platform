@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ADVANCED_ASSERTION_TEXT,
+  advancedAuthenticatedMessage,
   advancedAuthenticationFailureText,
   authenticateAdvancedCredential,
   readAssertionRequest,
@@ -196,6 +197,22 @@ describe('an authentication', () => {
     serving(first);
     const { onStart, onProgress, ...silent } = formOptions();
     expect((await authenticateAdvancedCredential(request(), silent)).authenticated).toBe(true);
+  });
+});
+
+describe('advancedAuthenticatedMessage', () => {
+  it('is a success without findings', () => {
+    expect(advancedAuthenticatedMessage(first.complete.body)).toEqual({ text: 'Advanced authentication successful!', tone: 'success' });
+  });
+
+  it.each([
+    [{ assertionErrors: ['origin_mismatch'], warnings: ['backup_eligibility_changed'] }, 'See Verification findings for its errors.'],
+    [{ warnings: ['backup_eligibility_changed'] }, 'See Verification findings for its warnings.'],
+  ])('is a warning pointing to the findings: %j', (found, note) => {
+    expect(advancedAuthenticatedMessage({ ...first.complete.body, ...found })).toEqual({
+      text: `Advanced authentication successful! ${note}`,
+      tone: 'warning',
+    });
   });
 });
 

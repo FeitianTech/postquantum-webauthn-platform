@@ -73,11 +73,14 @@ describe('the challenge', () => {
     });
   });
 
-  it('warns of a replayed challenge', () => {
-    const described = describeCeremonyResult({ showChallenge: true, challengeSource: 'server-session', challengeStatus: 'replayed' });
+  it.each([
+    ['a replayed', 'replayed', 'Used before: this is a replay.'],
+    ['an expired', 'expired', 'Expired before it was used.'],
+  ])('warns of %s challenge', (_, challengeStatus, after) => {
+    const described = describeCeremonyResult({ showChallenge: true, challengeSource: 'server-session', challengeStatus });
     expect(described.warning).toBe(true);
     expect(described.rows[0].text).toBe('Issued by this server for this ceremony.');
-    expect(described.rows[0].after).toBe('Used before: this is a replay.');
+    expect(described.rows[0].after).toBe(after);
   });
 
   it('says what the server did not report', () => {

@@ -540,7 +540,7 @@
     ],
     [
      "Content-Length",
-     "73"
+     "131"
     ],
     [
      "X-Content-Type-Options",
@@ -600,9 +600,9 @@
      }
     }
    ],
-   "bodySha256": "bf93093faabd5b73b73a793b974f3aa9fad7c6f023e085a8bbda044c92fbec0d",
+   "bodySha256": "d42922f570886f0771143aaf4ed6b309cd8296a8384695bc9b20a06734e23448",
    "body": {
-    "error": "No credentials detected. Please register a credential first."
+    "error": "None of the saved credentials sent with this authentication could be read. Please register a credential and try again."
    }
   },
   {

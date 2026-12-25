@@ -157,6 +157,7 @@ def test_the_other_statuses_and_the_certification_levels_are_shown_not_findings(
     )
 
 
+FIXTURE_KEY = bytes.fromhex("f1d0f1d0000040008000000000000001")
 REVOKED_KEY = bytes.fromhex("f1d0f1d0000040008000000000000005")
 
 
@@ -169,8 +170,8 @@ def _fixture_payload():
     [
         # A self or none attestation: no evaluation looked for the entry.
         ((), ["metadata_entry_revoked"]),
-        # An attestation with a chain, whose evaluation found no entry.
-        (("attestation_root_not_found", "metadata_entry_missing"), ["attestation_root_not_found", "metadata_entry_revoked"]),
+        # An attestation with a chain, whose evaluation found no entry, and so no root.
+        (("attestation_root_not_found", "metadata_entry_missing"), ["metadata_entry_revoked"]),
     ],
 )
 def test_an_authenticator_whose_only_entry_is_revoked_is_reported_as_revoked_with_its_status(errors, reported):
@@ -183,6 +184,15 @@ def test_an_authenticator_whose_only_entry_is_revoked_is_reported_as_revoked_wit
     assert (metadata["available"], metadata["description"]) == (False, None)
     assert metadata["latest_status"] == "Revoked"
     assert metadata["certification_level"] == "FIDO Certified L1 • Fixture Revoked Key • (FIDO20020230110005)"
+
+
+def test_an_authenticator_whose_entry_is_not_revoked_keeps_the_finding_that_its_root_was_not_found():
+    verifier = mds_verifier.IndexedVerifier(mds_verifier.PackagedEntries(_fixture_payload()["entries"]))
+
+    results = _finalized(None, FIXTURE_KEY, verifier=verifier, errors=("attestation_root_not_found",))
+
+    assert results["metadata"]["available"] is True
+    assert results["errors"] == ["attestation_root_not_found"]
 
 
 def test_a_verifier_that_keeps_no_revoked_entry_reports_none():

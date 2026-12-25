@@ -71,6 +71,10 @@ describe('a finding', () => {
     });
   });
 
+  it('says an attestation is not valid without blaming its signature, which may be good', () => {
+    expect(describeFinding('attestation_signature_invalid', 'error')).toMatchObject({ en: 'The attestation is not valid', zh: '证明无效' });
+  });
+
   it('gives no reason where none follows the code', () => {
     expect(describeFinding('  trust_path_missing:  ', 'warning')).toMatchObject({
       code: 'trust_path_missing',

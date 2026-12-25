@@ -97,9 +97,10 @@ export const FINDING_SENTENCES = Object.freeze({
         en: 'The attestation statement could not be verified',
         zh: '无法验证证明声明',
     },
+    // Its signature may be good: the finding before this one says which step failed.
     attestation_signature_invalid: {
-        en: 'The attestation\'s signature is not valid',
-        zh: '证明签名无效',
+        en: 'The attestation is not valid',
+        zh: '证明无效',
     },
     trust_path_missing: {
         en: 'The attestation carries no certificate chain (x5c), so no certificate vouches for its key',

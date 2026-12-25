@@ -111,8 +111,8 @@ function keptRow({ notKept }) {
  * with showChallenge, challengeSource and challengeStatus; userHandleStatus,
  * what the server found of an authentication's userHandle; a ceremony's
  * findings; and notKept, the tab's sentence for a registration this browser
- * could not keep. A regressed counter, a replayed challenge, a finding that is
- * an error or a credential not kept is a warning.
+ * could not keep. A regressed counter, a replayed or expired challenge, a finding
+ * that is an error or a credential not kept is a warning.
  * @param {CeremonyResultInput} [result]
  * @returns {CeremonyResultView | null}
  */
@@ -123,7 +123,7 @@ export function describeCeremonyResult(result = {}) {
         ...userHandleRow(result),
         ...keptRow(result),
     ];
-    const findings = result.findings && hasFindings(result.findings) ? result.findings : null;
+    const findings = hasFindings(result.findings) ? result.findings : null;
     if (!rows.length && !findings) {
         return null;
     }
@@ -132,7 +132,7 @@ export function describeCeremonyResult(result = {}) {
         rows,
         findings,
         warning: result.signCountStatus === 'regressed'
-            || result.challengeStatus === 'replayed'
+            || ['replayed', 'expired'].includes(/** @type {string} */ (result.challengeStatus))
             || Boolean(findings?.errors.length)
             || Boolean(result.notKept),
     };

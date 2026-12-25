@@ -34,10 +34,11 @@ def _metadata_entry_by_aaguid(verifier: Any, credential_aaguid_bytes: bytes) -> 
 
 
 def _report_revoked(errors: list[str]) -> None:
-    """An authenticator whose only entry is revoked is reported as revoked, not as having none."""
+    """An authenticator whose only entry is revoked is reported as revoked, not as having none, nor as one whose metadata names no root."""
 
-    if "metadata_entry_missing" in errors:
-        errors.remove("metadata_entry_missing")
+    for finding in ("attestation_root_not_found", "metadata_entry_missing"):
+        if finding in errors:
+            errors.remove(finding)
     errors.append("metadata_entry_revoked")
 
 
