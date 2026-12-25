@@ -342,14 +342,25 @@ def read_upload_entry(namespace: str, filename: str) -> MetadataBlobPayloadEntry
     return components[0] if components is not None else None
 
 
-def _read_components(directory: str, filename: str) -> tuple[MetadataBlobPayloadEntry, str | None, dict[str, Any]] | None:
+def read_upload_json(namespace: str, filename: str) -> dict[str, Any] | None:
+    """The JSON object stored as the upload ``filename`` a listing of ``namespace`` named, fido2 not
+    asked whether it reads as a metadata entry; None, with a warning, for a file that holds none."""
+
     try:
-        payload_bytes = session_metadata.read_file(directory, filename)
-        raw = json.loads(payload_bytes.decode("utf-8")) if payload_bytes else None
-    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raw = json.loads((session_metadata.read_file(namespace, filename) or b"").decode("utf-8"))
+        if not isinstance(raw, dict):
+            raise TypeError("Metadata JSON must be an object.")
+    except (ValueError, TypeError) as exc:
         logger.warning(
-            "Failed to load session metadata from %s/%s: %s", directory, filename, exc
+            "Failed to load session metadata from %s/%s: %s", namespace, filename, exc
         )
+        return None
+    return raw
+
+
+def _read_components(directory: str, filename: str) -> tuple[MetadataBlobPayloadEntry, str | None, dict[str, Any]] | None:
+    raw = read_upload_json(directory, filename)
+    if raw is None:
         return None
 
     try:

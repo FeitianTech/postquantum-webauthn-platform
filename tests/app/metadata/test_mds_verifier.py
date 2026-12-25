@@ -307,6 +307,96 @@ def test_an_upload_with_more_key_identifiers_than_are_kept_is_found_by_them_in_i
     assert verifier.find_entry_by_chain([_certificate(104)]) is None
 
 
+def _many(description: str, *key_ids: bytes, **raw) -> dict:
+    """An upload with ``key_ids``' identifiers after more than are kept."""
+
+    identifiers = [f"{number:040x}" for number in range(listed_uploads.KEY_IDENTIFIERS_BOUND)]
+    identifiers += [_key_identifier(der) for der in key_ids]
+    return {**_raw(description, **raw), "attestationCertificateKeyIdentifiers": [*identifiers, "ff"]}
+
+
+@pytest.mark.parametrize(
+    ("uploads", "found"),
+    [
+        ([_many("newest", UPLOAD_ONLY), _many("oldest", UPLOAD_ONLY)], "oldest"),
+        ([_many("many"), _raw("older, few", key_ids=[UPLOAD_ONLY])], "older, few"),
+        ([_many("newest, many", UPLOAD_ONLY), _raw("oldest, few", key_ids=[UPLOAD_ONLY])], "oldest, few"),
+        ([_many("live", UPLOAD_ONLY), _many("revoked", UPLOAD_ONLY, revoked=True)], "live"),
+        ([_many("newer", UPLOAD_ONLY, aaguid=OTHER), _many("hidden by it", UPLOAD_ONLY, aaguid=OTHER)], "newer"),
+        ([_many("of FIDO's identifier", SHARED_WITH_UPLOAD, UPLOAD_ONLY)], "of FIDO's identifier"),
+    ],
+    ids=["two-many", "few-older", "both-few-older", "revoked", "hidden", "packaged-has-another"],
+)
+def test_of_uploads_with_more_key_identifiers_than_are_kept_the_one_fido2s_table_holds_is_found(
+    visitor, monkeypatch, mds_fixture_snapshot, uploads, found
+):
+    packaged = _packaged(mds_fixture_snapshot)
+    verifier = _verifier(monkeypatch, packaged, uploads)
+    reference = _reference(packaged, uploads)
+
+    assert _described(verifier.find_entry_by_chain([_certificate(104), UPLOAD_ONLY])) == found
+    for der in (UPLOAD_ONLY, SHARED_WITH_UPLOAD, SHARED_BY_PACKAGED):
+        assert _described(verifier.find_entry_by_chain([der])) == _described(reference.find_entry_by_chain([der]))
+
+
+@pytest.mark.parametrize(("aaguid", "found"), [(OTHER, "packaged"), (PACKAGED, "uploaded")])
+def test_an_upload_of_many_key_identifiers_is_found_before_a_packaged_entry_only_when_it_hides_it(visitor, monkeypatch, aaguid, found):
+    packaged = [_raw("packaged", aaguid=PACKAGED, key_ids=[UPLOAD_ONLY])]
+    verifier = _verifier(monkeypatch, packaged, [_many("uploaded", UPLOAD_ONLY, aaguid=aaguid)])
+
+    assert _described(verifier.find_entry_by_chain([UPLOAD_ONLY])) == found
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        lambda data: data.replace(b"2026-01-01", b"2026-13-01"),
+        lambda data: data.replace(b'"ff"', b'"zz"'),
+        lambda data: b"{" * len(data),
+        lambda data: b"[7]".ljust(len(data)),
+    ],
+    ids=["a-date-fido2-refuses", "an-identifier-that-is-not-hex", "not-json", "not-an-object"],
+)
+def test_an_upload_of_many_key_identifiers_that_no_longer_reads_gives_its_place_to_the_next(visitor, monkeypatch, stored):
+    uploads = [_many("newest", UPLOAD_ONLY), _many("newer", UPLOAD_ONLY), _many("oldest", UPLOAD_ONLY)]
+    assert _described(_verifier(monkeypatch, None, uploads).find_entry_by_chain([UPLOAD_ONLY])) == "oldest"
+    data = json.dumps(uploads[2]).encode()
+    # The same size and time: listed as it was, and found not to read only when it is read again.
+    _store(visitor_session.ensure_id(), f"{2:032d}.json", stored(data), 2)
+
+    assert _described(mds_verifier.get_mds_verifier().find_entry_by_chain([UPLOAD_ONLY])) == "newer"
+
+
+def test_a_key_identifier_among_many_is_read_trimmed_as_fido2_is_given_it(visitor, monkeypatch):
+    # A no-break space, which bytes.fromhex refuses.
+    upload = _many("trimmed")
+    upload["attestationCertificateKeyIdentifiers"].append(f"\u00a0{_key_identifier(UPLOAD_ONLY)} ")
+
+    assert _described(_verifier(monkeypatch, None, [upload]).find_entry_by_chain([UPLOAD_ONLY])) == "trimmed"
+
+
+def test_looking_a_key_identifier_up_has_fido2_read_only_the_upload_it_finds(visitor, monkeypatch, reads):
+    _verifier(monkeypatch, None, [
+        _many("first"), _many("second", UPLOAD_ONLY), _many("third", SHARED_WITH_UPLOAD), _many("fourth"),
+    ])
+    read_by_fido2 = []
+    from_dict = MetadataBlobPayloadEntry.from_dict.__func__
+    monkeypatch.setattr(
+        MetadataBlobPayloadEntry,
+        "from_dict",
+        classmethod(lambda cls, raw: read_by_fido2.append(raw["metadataStatement"]["description"]) or from_dict(cls, raw)),
+    )
+    verifier = mds_verifier.get_mds_verifier()
+    reads.clear()
+
+    assert verifier.find_entry_by_chain([_certificate(104), SHARED_BY_PACKAGED]) is None
+    assert read_by_fido2 == []
+    # Each upload's file once, however many certificates the chain has.
+    assert reads == [f"{number:032d}.json" for number in range(4)]
+    assert _described(verifier.find_entry_by_chain([_certificate(104), UPLOAD_ONLY])) == "second"
+    assert read_by_fido2 == ["second"]
+
+
 def test_an_upload_that_does_not_read_is_left_out_and_alone_leaves_the_snapshots_verifier(visitor, monkeypatch, mds_fixture_snapshot):
     packaged = mds_verifier.get_mds_verifier()
     namespace = visitor_session.ensure_id()
