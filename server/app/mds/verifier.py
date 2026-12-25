@@ -35,6 +35,7 @@ from fido2.mds3 import (
 from fido2.webauthn import Aaguid
 from flask import g, has_request_context
 
+from ..storage import common as storage_common
 from ..webauthn import certificate_keys
 from . import cache as mds_cache
 from . import entries as mds_entries
@@ -238,8 +239,7 @@ class IndexedVerifier(MdsAttestationVerifier):
 
     def _unindexed_identifiers(self, certificate_chain: Sequence[bytes]) -> dict[int, set[bytes]]:
         """Of each upload with more key identifiers than are kept, those of ``certificate_chain``'s
-        certificates: from its JSON, read again one at a time, since fido2 takes some 0.2 ms for
-        each object of an entry."""
+        certificates, from its JSON: fido2 takes some 0.2 ms for each object of an entry."""
 
         if not self._unindexed:
             return {}
@@ -249,13 +249,15 @@ class IndexedVerifier(MdsAttestationVerifier):
                 wanted.add(_certificate_key_identifier(der))
             except Exception:  # find_entry_by_chain raises it when it reaches this certificate
                 continue
-        held: dict[int, set[bytes]] = {}
-        for position in self._unindexed:
+
+        def held(position: int) -> set[bytes]:
             raw = mds_uploads.read_upload_json(self._namespace, self._live[position].filename) or {}
             # Trimmed as the entry fido2 is given.
             identifiers = mds_entries._normalise_attestation_identifiers(raw)
-            held[position] = wanted.intersection(_key_identifiers({"attestationCertificateKeyIdentifiers": identifiers}))
-        return held
+            return wanted.intersection(_key_identifiers({"attestationCertificateKeyIdentifiers": identifiers}))
+
+        with listed_uploads.place_to_read(len(self._unindexed)), storage_common.calls_in_order(held, self._unindexed) as results:
+            return dict(zip(self._unindexed, results, strict=True))
 
 
 def metadata_entry_trust_anchor_status(entry: Any) -> bool | None:

@@ -82,6 +82,10 @@ rewritten. A registration still reads the entry it finds from the upload itself.
 `/api/mds/metadata/explorer/full`, which an earlier release's page asks for every row,
 answers `410` with a sentence telling it to reload.
 
+A list reads what is not kept several files at a time, and one request at a time in a
+process reads more than 50: another waits 2 s, then answers `503` with `Retry-After`. An
+upload or a delete then answers without `custom`, and the page asks for the rows itself.
+
 No route serves a snapshot file, at `/assets/mds/` or at the site's root: the seven
 names, and the full file's old `.gz` name, are refused there (the site's root is the UI's
 export).

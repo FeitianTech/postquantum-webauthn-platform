@@ -10,6 +10,8 @@ import hashlib
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from server.app import visitor_session
 from server.app.mds import entries as mds_entries
 from server.app.mds import explorer_files, listed_uploads, verifier
 from server.app.mds import uploads as mds_uploads
+from server.app.storage import common as storage_common
 from server.app.storage import session_metadata
 from tests.app.metadata.upload_entries import _entry_payload
 from tests.app.storage import fake_gcs
@@ -634,3 +637,231 @@ def test_an_entry_of_another_size_than_its_info_keeps_is_read_again(visitor, rea
 
     assert upload.row["name"] == "Upload 10"
     assert reads == [saved.filename]
+
+
+@pytest.fixture(params=["local", "gcs"])
+def together(request, monkeypatch, visitor):
+    """Has each read of the store wait until as many as may run at a time do: a reader that waits
+    for one before it asks for the next breaks the barrier, and its reads fail."""
+
+    if request.param == "gcs":
+        fake_gcs.install(monkeypatch, session_metadata)
+    read = session_metadata.read_file
+    barrier = threading.Barrier(storage_common.CALLS_AT_A_TIME, timeout=10)
+
+    def _read(namespace, name):
+        barrier.wait()
+        return read(namespace, name)
+
+    def _start():
+        monkeypatch.setattr(session_metadata, "read_file", _read)
+        monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())
+
+    return _start
+
+
+def test_the_uploads_a_listing_must_read_are_read_several_at_a_time(together):
+    saved = [_save_listed(_aaguid_entry(number)).filename for number in range(storage_common.CALLS_AT_A_TIME * 2)]
+    expected = listed_uploads.list_uploads()
+    together()
+
+    assert listed_uploads.list_uploads() == expected
+    assert sorted(upload.filename for upload in expected) == sorted(saved)
+
+
+def test_a_lookup_by_a_key_identifier_reads_the_uploads_it_must_several_at_a_time(together, monkeypatch):
+    monkeypatch.setattr(verifier, "_certificate_key_identifier", lambda _der: b"held by none")
+    identifiers = [f"{number:040x}" for number in range(listed_uploads.KEY_IDENTIFIERS_BOUND + 1)]
+    for number in range(storage_common.CALLS_AT_A_TIME):
+        _save_listed({**_aaguid_entry(number), "attestationCertificateKeyIdentifiers": identifiers})
+    listed = verifier.get_mds_verifier()
+    together()
+
+    assert listed.find_entry_by_chain([b"a certificate"]) is None
+
+
+def test_several_lists_at_once_read_no_more_infos_at_a_time_than_one(visitor, monkeypatch):
+    namespaces = [letter * 32 for letter in "abc"]
+    for namespace in namespaces:
+        monkeypatch.setattr(visitor_session, "ensure_id", lambda namespace=namespace: namespace)
+        for number in range(storage_common.CALLS_AT_A_TIME):
+            _save_listed(_aaguid_entry(number))
+    # Each waits until as many run as may, and a moment longer for one more to join them.
+    running, most, lock, full = 0, 0, threading.Lock(), threading.Event()
+    read = session_metadata.read_file
+
+    def _read(namespace, name):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+            if running == storage_common.CALLS_AT_A_TIME:
+                threading.Timer(0.2, full.set).start()
+        assert full.wait(10)
+        with lock:
+            running -= 1
+        return read(namespace, name)
+
+    monkeypatch.setattr(session_metadata, "read_file", _read)
+    with ThreadPoolExecutor(len(namespaces)) as requests:
+        lists = list(requests.map(listed_uploads.list_uploads, namespaces))
+
+    assert [len(uploads) for uploads in lists] == [storage_common.CALLS_AT_A_TIME] * len(namespaces)
+    assert most == storage_common.CALLS_AT_A_TIME
+
+
+def test_uploads_whose_info_keeps_nothing_are_read_and_worked_out_one_after_another_by_the_request(visitor, monkeypatch):
+    namespace = _write_many(12)
+    steps, read, build = [], session_metadata.read_file, mds_entries.build_metadata_entry_components
+
+    def _step(kind, call):
+        def _called(*args):
+            steps.append((kind, threading.current_thread()))
+            return call(*args)
+        return _called
+
+    monkeypatch.setattr(session_metadata, "read_file", _step("read", read))
+    monkeypatch.setattr(mds_entries, "build_metadata_entry_components", _step("worked out", build))
+
+    assert len(listed_uploads.list_uploads(namespace)) == 12
+    # No upload waits in memory for the one before it.
+    assert steps == [("read", threading.current_thread()), ("worked out", threading.current_thread())] * 12
+
+
+def test_a_listing_is_in_the_order_of_its_uploads_whichever_is_read_first(store_calls, monkeypatch):
+    # All written at one time, so in the order of their names; the first is read last.
+    saved = sorted(_save_listed(_aaguid_entry(number)).filename for number in range(6))
+    listing = [mds_uploads.StoredUpload(name, 1_800_000_000.0, ((1, 1.0), (1, 1.0))) for name in saved]
+    monkeypatch.setattr(mds_uploads, "list_stored_uploads", lambda _session=None: (visitor_session.current_id(), listing))
+    monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())
+    others, read, last = threading.Semaphore(0), mds_uploads.read_stored_info, [saved[0]]
+
+    def _read(namespace, upload):
+        if [upload.filename] == last:
+            last.clear()
+            assert all(others.acquire(timeout=10) for _ in saved[1:])
+        info = read(namespace, upload)
+        others.release()
+        return info
+
+    monkeypatch.setattr(mds_uploads, "read_stored_info", _read)
+
+    assert [upload.filename for upload in listed_uploads.list_uploads()] == saved
+
+
+def _write_many(count: int) -> str:
+    namespace = visitor_session.ensure_id()
+    for number in range(count):
+        _write(namespace, f"{number:032d}.json", f"Upload {number}")
+    return namespace
+
+
+def test_a_long_listing_waits_for_another_and_is_told_to_try_again_a_short_one_or_one_kept_goes_on(visitor, monkeypatch, reads):
+    monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
+    namespace = _write_many(listed_uploads.LONG_READ_FILES)
+
+    def another_long_listing():
+        return listed_uploads.place_to_read(listed_uploads.LONG_READ_FILES + 1)
+
+    with another_long_listing():
+        assert len(listed_uploads.list_uploads()) == listed_uploads.LONG_READ_FILES
+        monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())
+        _write(namespace, "one-more.json", "One more")
+        reads.clear()
+        with pytest.raises(listed_uploads.UploadsBusy):
+            listed_uploads.list_uploads()
+    assert reads == []
+
+    listed = listed_uploads.list_uploads()
+    assert len(listed) == listed_uploads.LONG_READ_FILES + 1
+    with another_long_listing():
+        assert listed_uploads.list_uploads() == listed
+
+
+def test_a_lookup_that_must_read_many_uploads_waits_for_the_place_too(visitor, monkeypatch):
+    monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
+    monkeypatch.setattr(listed_uploads, "LONG_READ_FILES", 2)
+    monkeypatch.setattr(verifier, "_certificate_key_identifier", lambda _der: b"held by none")
+    identifiers = [f"{number:040x}" for number in range(listed_uploads.KEY_IDENTIFIERS_BOUND + 1)]
+    for number in range(3):
+        _save_listed({**_aaguid_entry(number), "attestationCertificateKeyIdentifiers": identifiers})
+    listed = verifier.get_mds_verifier()
+
+    with listed_uploads.place_to_read(3), pytest.raises(listed_uploads.UploadsBusy):
+        listed.find_entry_by_chain([b"a certificate"])
+    assert listed.find_entry_by_chain([b"a certificate"]) is None
+
+
+def test_a_listing_that_waited_reads_only_what_the_one_before_it_did_not(visitor, monkeypatch, reads):
+    namespace = _write_many(listed_uploads.LONG_READ_FILES + 1)
+    kept = listed_uploads.KeptUploads()
+    monkeypatch.setattr(listed_uploads, "KEPT", kept)
+
+    class _Filled(threading.Semaphore().__class__):
+        def acquire(self, *args, **kwargs):
+            # The request that held the place read all but one, which was written since.
+            for upload in mds_uploads.list_stored_uploads()[1][1:]:
+                kept.put((namespace, upload.filename), upload.version, _kept(upload.filename))
+            return super().acquire(*args, **kwargs)
+
+    monkeypatch.setattr(listed_uploads, "_LONG_READ", _Filled(1))
+
+    assert len(listed_uploads.list_uploads()) == listed_uploads.LONG_READ_FILES + 1
+    assert reads == [f"{0:032d}.json"]
+
+
+def test_a_long_listing_whose_store_fails_raises_for_the_first_upload_and_gives_its_place_back(visitor, monkeypatch):
+    _write_many(listed_uploads.LONG_READ_FILES + 1)
+    read = session_metadata.read_file
+
+    def _failing(namespace, name):
+        if name in (f"{0:032d}.json", f"{2:032d}.json"):
+            raise fake_gcs.ServiceUnavailable(name)
+        return read(namespace, name)
+
+    monkeypatch.setattr(session_metadata, "read_file", _failing)
+
+    for _ in range(2):
+        with pytest.raises(fake_gcs.ServiceUnavailable, match=f"{0:032d}.json"):
+            listed_uploads.list_uploads()
+
+
+def test_a_listing_that_fails_leaves_no_read_under_way_and_none_to_begin(visitor, monkeypatch):
+    # The first upload has no info: the request reads it itself, and that read fails.
+    first = _write(visitor_session.ensure_id(), f"{0:032d}.json", "Failing").name
+    for number in range(storage_common.CALLS_AT_A_TIME * 3):
+        _save_listed(_aaguid_entry(number))
+    began, ended, gate, wait = threading.Semaphore(0), [], threading.Event(), storage_common.wait
+
+    def _read(_namespace, name):
+        if name == first:
+            assert all(began.acquire(timeout=10) for _ in range(storage_common.CALLS_AT_A_TIME))
+            raise fake_gcs.ServiceUnavailable(name)
+        began.release()
+        assert gate.wait(10)
+        ended.append(name)
+
+    monkeypatch.setattr(session_metadata, "read_file", _read)
+    # The reads begun go on once the others are given up.
+    monkeypatch.setattr(storage_common, "wait", lambda calls: gate.set() or wait(calls))
+    try:
+        # The error is held, and with it every frame it passed: nothing may be left to their end.
+        with pytest.raises(fake_gcs.ServiceUnavailable) as held:
+            listed_uploads.list_uploads()
+        over = len(ended)
+    finally:
+        gate.set()
+
+    assert over == storage_common.CALLS_AT_A_TIME
+    assert held.value.args == (first,)
+
+
+def test_uploads_too_many_to_keep_are_each_read_once_a_listing(visitor, monkeypatch, reads):
+    _write_many(12)
+    monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads(budget=6_000))
+    expected = [f"{number:032d}.json" for number in range(12)]
+
+    for _ in range(3):
+        reads.clear()
+        assert sorted(upload.filename for upload in listed_uploads.list_uploads()) == expected
+        assert sorted(reads) == expected

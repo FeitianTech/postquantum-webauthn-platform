@@ -646,6 +646,15 @@ def test_deleting_an_upload_answers_by_what_the_store_says(monkeypatch, visitor,
     assert response.get_json() == answer
 
 
+def test_deleting_an_uploads_info_file_answers_as_a_name_that_is_not_there(client):
+    stored = _uploaded(client)
+
+    answers = [client.delete(f"/api/mds/metadata/custom/{name}") for name in ("0123456789abcdef.json", f"{stored}.meta.json")]
+
+    assert [answer.status_code for answer in answers] == [404, 404]
+    assert answers[1].get_json() == answers[0].get_json()
+
+
 def test_a_file_is_queued_for_the_device_log_only_once_one_of_its_entries_saved(monkeypatch, visitor):
     queued = []
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda files: queued.append(list(files)))
@@ -698,3 +707,51 @@ def test_an_uploaded_file_reaches_the_device_log_once_saved(mds_fixture_snapshot
 
     assert response.status_code == 200, response.get_json()
     assert github.files == {"metadata/kept.json": kept}
+
+
+@pytest.fixture
+def busy(monkeypatch):
+    """Another request reading a long list of uploads, and lists that are long from the second upload on."""
+
+    monkeypatch.setattr(listed_uploads, "LONG_READ_FILES", 1)
+    monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
+
+    def _busy():
+        monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())
+        return listed_uploads.place_to_read(2)
+
+    return _busy
+
+
+@pytest.mark.parametrize(
+    "path", ["explorer/custom", "custom", "resolve?aaguid=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]
+)
+def test_a_long_list_of_uploads_asked_for_while_another_is_read_is_told_to_try_again(mds_fixture_snapshot, client, busy, path):
+    entry = json.dumps(minimal_entry("Listed")).encode()
+    assert _posted(client, ("first.json", entry), ("second.json", entry)).status_code == 200
+
+    with busy():
+        refused = client.get(f"/api/mds/metadata/{path}")
+
+    assert refused.status_code == 503
+    assert refused.headers["Retry-After"] == "5"
+    assert refused.get_json() == {"error": "The server is reading another long list of uploads: try again in a few seconds."}
+    assert client.get(f"/api/mds/metadata/{path}").status_code == 200
+
+
+def test_an_upload_saved_or_deleted_while_a_long_list_is_read_is_answered_without_the_visitors_rows(
+    mds_fixture_snapshot, client, busy
+):
+    # The page asks for the rows itself when an answer has none.
+    entry = json.dumps(minimal_entry("Saved")).encode()
+    assert "custom" in _posted(client, ("first.json", entry), ("second.json", entry)).get_json()
+
+    with busy():
+        saved = _posted(client, ("third.json", entry))
+        deleted = client.delete(f"/api/mds/metadata/custom/{saved.get_json()['items'][0]['source']['storedFilename']}")
+
+    assert (saved.status_code, deleted.status_code) == (200, 200)
+    assert [item["source"]["originalFilename"] for item in saved.get_json()["items"]] == ["third.json"]
+    assert "custom" not in saved.get_json()
+    assert deleted.get_json() == {"deleted": True}
+    assert len(client.get("/api/mds/metadata/custom").get_json()["items"]) == 2

@@ -392,7 +392,7 @@ def test_looking_a_key_identifier_up_has_fido2_read_only_the_upload_it_finds(vis
     assert verifier.find_entry_by_chain([_certificate(104), SHARED_BY_PACKAGED]) is None
     assert read_by_fido2 == []
     # Each upload's file once, however many certificates the chain has.
-    assert reads == [f"{number:032d}.json" for number in range(4)]
+    assert sorted(reads) == [f"{number:032d}.json" for number in range(4)]
     assert _described(verifier.find_entry_by_chain([_certificate(104), UPLOAD_ONLY])) == "second"
     assert read_by_fido2 == ["second"]
 

@@ -190,6 +190,14 @@ def test_an_info_file_that_cannot_be_deleted_does_not_keep_the_upload(storage, m
     assert not (storage / SESSION / stored).exists()
 
 
+def test_an_uploads_info_file_is_no_upload_to_delete(storage):
+    stored = _stored(storage, info="{}")
+
+    assert mds_uploads.delete_session_metadata_item(f"{stored}.meta.json", session_id=SESSION) is False
+
+    assert (storage / SESSION / f"{stored}.meta.json").exists()
+
+
 @pytest.mark.parametrize("filename", [123, "   ", ".hidden.json", "nested/entry.json", "entry.txt"])
 def test_a_name_that_is_no_upload_is_refused(storage, filename):
     with pytest.raises(ValueError, match="Invalid metadata filename"):

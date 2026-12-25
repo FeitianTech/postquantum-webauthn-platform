@@ -415,7 +415,7 @@ def delete_session_metadata_item(
 ) -> bool:
     safe_name = _validate_session_metadata_filename(stored_filename)
     active_session = session_id or visitor_session.current_id()
-    if not active_session:
+    if not active_session or not _is_upload(safe_name):
         return False
 
     directory = _session_metadata_directory(active_session, create=False, cleanup=False)

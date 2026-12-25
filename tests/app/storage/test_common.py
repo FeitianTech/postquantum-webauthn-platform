@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 
 import pytest
 
@@ -93,3 +94,70 @@ def test_assert_contained_blob_name_rejects_escapes():
 )
 def test_a_size_is_said_in_mib_when_it_is_a_whole_number_of_them(size, said):
     assert storage_common.describe_size(size) == said
+
+
+def test_calls_made_several_at_a_time_give_their_results_in_the_items_order():
+    running, most, lock = 0, 0, threading.Lock()
+    together = threading.Barrier(storage_common.CALLS_AT_A_TIME, timeout=10)
+
+    def _call(item):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        together.wait()
+        with lock:
+            running -= 1
+        return item * 2
+
+    items = range(storage_common.CALLS_AT_A_TIME * 20)
+
+    with storage_common.calls_in_order(_call, items) as results:
+        assert list(results) == [item * 2 for item in items]
+    assert most == storage_common.CALLS_AT_A_TIME
+
+
+def test_one_call_gets_its_turn_beside_many_whose_results_nobody_takes():
+    with storage_common.calls_in_order(lambda item: item, range(1_000)) as many:
+        next(many)
+        with storage_common.calls_in_order(lambda item: item, ["one"]) as one:
+            assert list(one) == ["one"]
+
+
+def test_calls_given_up_are_over_once_those_begun_have_ended(monkeypatch):
+    began, ended, gate, wait = threading.Semaphore(0), [], threading.Event(), storage_common.wait
+
+    def _call(item):
+        began.release()
+        assert item == 0 or gate.wait(10)
+        ended.append(item)
+
+    with storage_common.calls_in_order(_call, range(1_000)) as results:
+        next(results)
+        assert all(began.acquire(timeout=10) for _ in range(1 + storage_common.CALLS_AT_A_TIME))
+        # Those begun go on only once the others are given up.
+        monkeypatch.setattr(storage_common, "wait", lambda calls: gate.set() or wait(calls))
+
+    assert sorted(ended) == list(range(1 + storage_common.CALLS_AT_A_TIME))
+    # Nor does what is left of the results ask for more.
+    assert list(results) == []
+
+
+def test_the_first_call_to_fail_in_the_items_order_raises_and_most_are_not_made():
+    made, later_failed = [], threading.Event()
+
+    def _call(item):
+        made.append(item)
+        if item == 3:
+            assert later_failed.wait(10)
+        if item == 5:
+            later_failed.set()
+        if item in (3, 5):
+            raise OSError(f"item {item}")
+        return item
+
+    with storage_common.calls_in_order(_call, range(10_000)) as results:
+        assert [next(results) for _ in range(3)] == [0, 1, 2]
+        with pytest.raises(OSError, match="item 3"):
+            next(results)
+    assert len(made) < 1_000

@@ -21,6 +21,7 @@ from werkzeug.exceptions import (
 )
 
 from .. import log_text
+from ..mds.listed_uploads import RETRY_AFTER_SECONDS, UploadsBusy
 from ..storage.common import (
     InvalidStorageIdentifier,
     StorageQuotaExceeded,
@@ -100,6 +101,14 @@ def json_large_bodies_busy(exc: json_body.LargeBodiesBusy):
     return response
 
 
+def uploads_busy(exc: UploadsBusy):
+    logger.warning("Refused a long list of uploads while another was read in %s %s", request.method, log_text.client_text(request.path))
+    response = jsonify({"error": "The server is reading another long list of uploads: try again in a few seconds."})
+    response.status_code = 503
+    response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
+    return response
+
+
 def json_not_strict(exc: json_body.NotStrictJson):
     logger.warning("Refused a JSON body holding %s in %s %s", exc.text, request.method, log_text.client_text(request.path))
     return jsonify({"error": exc.sentence}), 400
@@ -149,5 +158,6 @@ def init_app(app) -> None:
     app.register_error_handler(json_body.TooManyValues, json_too_many_values)
     app.register_error_handler(json_body.NotStrictJson, json_not_strict)
     app.register_error_handler(json_body.LargeBodiesBusy, json_large_bodies_busy)
+    app.register_error_handler(UploadsBusy, uploads_busy)
     # Looked up by status first: the handlers above keep their own answers.
     app.register_error_handler(HTTPException, api_http_error)

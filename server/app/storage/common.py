@@ -6,7 +6,9 @@ import contextlib
 import fcntl
 import hashlib
 import os
-from collections.abc import Callable, Iterator
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Any, NamedTuple
 
 from werkzeug.security import safe_join
@@ -21,6 +23,7 @@ __all__ = [
     "StorageQuotaExceeded",
     "StorageReadError",
     "assert_contained_blob_name",
+    "calls_in_order",
     "describe_size",
     "file_digest",
     "file_lock",
@@ -39,6 +42,15 @@ __all__ = [
 # supplied data. ``.`` and ``..`` traverse, the empty string collapses a key.
 _RESERVED_SEGMENTS = frozenset({"", ".", ".."})
 _PATH_SEPARATORS = ("/", "\\")
+
+
+# How many of ``calls_in_order``'s calls run at a time, over all requests: Cloud Storage's client keeps
+# 10 connections. They are for waiting on the store: work that takes the processor long would keep
+# every other request's waiting.
+CALLS_AT_A_TIME = 8
+_CALLS = ThreadPoolExecutor(CALLS_AT_A_TIME, thread_name_prefix="store-calls")
+# How many one request has handed over at once: the others' wait behind no more of them than this.
+_CALLS_HANDED_OVER = 2 * CALLS_AT_A_TIME
 
 
 class InvalidStorageIdentifier(ValueError):
@@ -281,6 +293,32 @@ def replace_file(path: str, payload: bytes) -> None:
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+@contextlib.contextmanager
+def calls_in_order(call: Callable[[Any], Any], items: Iterable[Any]) -> Iterator[Iterator[Any]]:
+    """``call(item)`` for each of ``items``, several at a time: the results in the items' order, and the
+    first failure in that order raised. ``call`` runs in threads that have no request, and never
+    asks for calls of its own: those would wait for it. Once the ``with`` ends, however it does, no
+    call is under way and none begins."""
+
+    under_way: deque[Future[Any]] = deque()
+
+    def _results() -> Iterator[Any]:
+        for item in items:
+            under_way.append(_CALLS.submit(call, item))
+            if len(under_way) == _CALLS_HANDED_OVER:
+                yield under_way.popleft().result()
+        while under_way:
+            yield under_way.popleft().result()
+
+    results = _results()
+    try:
+        yield results
+    finally:
+        results.close()
+        # What has not begun is given up, and the rest waited for.
+        wait([future for future in under_way if not future.cancel()])
 
 
 def make_store_directory(root: str, directory: str) -> None:

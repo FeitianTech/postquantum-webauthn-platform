@@ -343,6 +343,16 @@ def _read_and_save_upload():
     return _upload_answer(saved_items, [error for file_errors in errors_by_file for error in file_errors])
 
 
+def _custom_rows() -> dict[str, Any]:
+    """The session's own rows as an answer's ``custom``; without it while another long list is
+    read, and the page asks for them itself."""
+
+    try:
+        return {"custom": mds_effective.load_custom_entries()}
+    except mds_listed_uploads.UploadsBusy:
+        return {}
+
+
 def _upload_answer(saved_items: list[Any], errors: list[str]):
     """What an upload answers: the files saved, what was refused, and the session's
     own rows (as explorer/custom answers them) when any was saved (400 when none was)."""
@@ -351,7 +361,7 @@ def _upload_answer(saved_items: list[Any], errors: list[str]):
     if errors:
         response["errors"] = errors
     if saved_items:
-        response["custom"] = mds_effective.load_custom_entries()
+        response |= _custom_rows()
 
     return _no_store_json_response(response, status=200 if saved_items else 400)
 
@@ -374,7 +384,7 @@ def api_delete_custom_metadata(stored_filename: str):
             status=404,
         )
 
-    return _no_store_json_response({"deleted": True, "custom": mds_effective.load_custom_entries()})
+    return _no_store_json_response({"deleted": True, **_custom_rows()})
 
 
 @bp.route("/api/mds/decode-certificate", methods=["POST"])

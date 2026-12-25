@@ -11,18 +11,20 @@ entry stays the record, and a registration's lookup reads what it finds from the
 from __future__ import annotations
 
 import bisect
+import contextlib
 import importlib.metadata
 import json
 import sys
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 from fido2.mds3 import MetadataBlobPayloadEntry, filter_revoked
 
+from ..storage import common as storage_common
 from . import entries as mds_entries
 from . import explorer_files
 from . import uploads as mds_uploads
@@ -33,7 +35,8 @@ from .statement_fields import lookup_keys
 # about 3.6 times that, and up to 6.2 for lists of very short texts), their lookup keys by
 # their size in memory. A namespace at its count quota (2,000 uploads) with every row at
 # ``ROW_BOUND_BYTES`` beside its item and a few key identifiers, or some 10,000 uploads of the
-# BLOB's own entries. One heavier than an eighth of it would be read each time instead.
+# BLOB's own entries. One heavier than an eighth of it is read each time instead, and so is what
+# does not fit of a heavier namespace.
 BUDGET_BYTES = 20 * 2**20
 # What a kept upload weighs beside its JSON, and one that does not read; and what its lookup
 # keys weigh in memory beside its AAID, with each key identifier's.
@@ -339,6 +342,32 @@ class KeptUploads:
 
 KEPT = KeptUploads()
 
+# One request at a time in a process reads more files than this for a list: 2,000 take seconds, and
+# sixteen such requests would hold every thread. Another waits a moment, then is told to try again.
+LONG_READ_FILES = 50
+_LONG_READ = threading.BoundedSemaphore(1)
+_WAIT_SECONDS = 2
+RETRY_AFTER_SECONDS = 5
+
+
+class UploadsBusy(Exception):
+    """A long list of uploads that found no place while another was read (503: ``routes/errors.py``)."""
+
+
+@contextlib.contextmanager
+def place_to_read(files: int) -> Iterator[None]:
+    """The place reading ``files`` files for a list of uploads needs; none for few."""
+
+    if files <= LONG_READ_FILES:
+        yield
+        return
+    if not _LONG_READ.acquire(timeout=_WAIT_SECONDS):
+        raise UploadsBusy()
+    try:
+        yield
+    finally:
+        _LONG_READ.release()
+
 
 def list_uploads(session_id: str | None = None) -> list[ListedUpload]:
     """The visitor's uploads, the newest first (one that does not read is left out), each
@@ -351,18 +380,45 @@ def list_namespace_uploads(session_id: str | None = None) -> tuple[str, list[Lis
     """The visitor's namespace ('' without one) and its uploads, as ``list_uploads`` lists them."""
 
     namespace, stored = mds_uploads.list_stored_uploads(session_id)
-    listed: list[ListedUpload] = []
-    for upload in stored:
-        key = (namespace, upload.filename)
-        found, kept = KEPT.get(key, upload.version)
-        if not found:
-            info = mds_uploads.read_stored_info(namespace, upload)
-            kept = _kept_from(upload, mds_uploads.stored_listing(upload, info))
-            if kept is None:
-                item = mds_uploads.read_stored_upload(namespace, upload, info)
-                kept = _listed_upload(item) if item is not None else None
-            KEPT.put(key, upload.version, kept)
-        if kept is not None:
-            listed.append(kept)
+    worked_out: dict[str, ListedUpload | None] = {}
+    missing = _missing(namespace, stored, worked_out)
+    with place_to_read(len(missing)):
+        # Again: the request that held the place may have read them.
+        missing = _missing(namespace, missing, worked_out)
+        with storage_common.calls_in_order(lambda upload: _from_info(namespace, upload), missing) as from_infos:
+            for upload, from_info in zip(missing, from_infos, strict=True):
+                # One at a time, and here: an upload may be 1 MiB, and takes the processor some 0.2 s.
+                listed_upload = from_info or _from_upload(namespace, upload)
+                KEPT.put((namespace, upload.filename), upload.version, listed_upload)
+                worked_out[upload.filename] = listed_upload
+    listed = [found for upload in stored if (found := worked_out[upload.filename]) is not None]
     listed.sort(key=lambda kept_upload: kept_upload.mtime or 0, reverse=True)
     return namespace, listed
+
+
+def _missing(
+    namespace: str, stored: list[mds_uploads.StoredUpload], worked_out: dict[str, ListedUpload | None]
+) -> list[mds_uploads.StoredUpload]:
+    """Those of ``stored`` not kept, the others put in ``worked_out``."""
+
+    missing = []
+    for upload in stored:
+        found, kept = KEPT.get((namespace, upload.filename), upload.version)
+        if found:
+            worked_out[upload.filename] = kept
+        else:
+            missing.append(upload)
+    return missing
+
+
+def _from_info(namespace: str, upload: mds_uploads.StoredUpload) -> ListedUpload | None:
+    """The upload as its info file keeps it; None when that keeps nothing it can use."""
+
+    return _kept_from(upload, mds_uploads.stored_listing(upload, mds_uploads.read_stored_info(namespace, upload)))
+
+
+def _from_upload(namespace: str, upload: mds_uploads.StoredUpload) -> ListedUpload | None:
+    """The upload worked out from what is stored of it; None for one that does not read."""
+
+    item = mds_uploads.read_stored_upload(namespace, upload, mds_uploads.read_stored_info(namespace, upload))
+    return _listed_upload(item) if item is not None else None
