@@ -1,17 +1,24 @@
 """The attestation statement: its signature as fido2 verifies it, its trust path, and the root it chains to."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fido2.attestation import Attestation, InvalidData, UnsupportedType
+from fido2.attestation import (
+    Attestation,
+    InvalidData,
+    UnsupportedAttestation,
+    UnsupportedType,
+)
+from fido2.utils import websafe_decode
 
 from ...mds import verifier as mds_verifier
 from . import classical, error_codes, trust
-from .constants import AAGUID_EXTENSION_OID
+from .constants import AAGUID_EXTENSION_OID, MAX_ATTESTATION_CHAIN_LENGTH
 
 # The longest RSA modulus OpenSSL verifies with. fido2 writes an RSA key's numbers in time
 # quadratic in their length: seconds for one that fills a certificate.
@@ -28,13 +35,36 @@ def format_name(fmt: Any) -> str:
 def _is_certified(public_key: Any, certificate: x509.Certificate) -> bool:
     """Whether ``certificate`` is for the credential's ``public_key``, a fido2 ``CoseKey``."""
 
-    certified = certificate.public_key()
-    if isinstance(certified, rsa.RSAPublicKey) and certified.key_size > MAX_RSA_MODULUS_BITS:
-        return False
     try:
-        return public_key.from_cryptography_key(certified) == public_key
+        return public_key.from_cryptography_key(certificate.public_key()) == public_key
     except (AssertionError, NotImplementedError):  # a key of another type, or of an algorithm fido2 does not know
         return False
+
+
+def _check_cost(fmt: str, statement: Mapping[str, Any]) -> None:
+    """Refuse, with fido2's ``InvalidData``, a statement no authenticator makes, which would hold fido2 for seconds.
+
+    One that does not read here is left to fido2, which says why.
+    """
+
+    try:
+        if fmt == "android-safetynet":
+            header, _payload, _signature = statement["response"].split(b".")
+            x5c = json.loads(websafe_decode(header).decode("utf8"))["x5c"]
+            # No CBOR bound counts these: they are in the header's JSON.
+            if len(x5c) > MAX_ATTESTATION_CHAIN_LENGTH:
+                raise InvalidData(f"x5c holds more than {MAX_ATTESTATION_CHAIN_LENGTH} certificates")
+            # Text alone has encode(): websafe_decode makes N zero bytes of a number N.
+            certificate = websafe_decode(next(iter(x5c)).encode())
+        else:
+            certificate = statement["x5c"][0]
+        key = x509.load_der_x509_certificate(certificate).public_key()
+    except InvalidData:
+        raise
+    except Exception:
+        return
+    if isinstance(key, rsa.RSAPublicKey) and key.key_size > MAX_RSA_MODULUS_BITS:
+        raise InvalidData(f"The certificate's RSA key is longer than {MAX_RSA_MODULUS_BITS} bits")
 
 
 def _check_steps_fido2_omits(fmt: str, statement: Mapping[str, Any], auth_data: Any) -> None:
@@ -78,7 +108,10 @@ def resolve_signature_validation(
     signature_valid: bool | None = None
 
     try:
-        verified = Attestation.for_type(fmt)().verify(
+        attestation = Attestation.for_type(fmt)()
+        if not isinstance(attestation, UnsupportedAttestation):
+            _check_cost(fmt, attestation_object.att_stmt)
+        verified = attestation.verify(
             attestation_object.att_stmt,
             attestation_object.auth_data,
             client_data_hash,

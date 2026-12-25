@@ -1,7 +1,11 @@
 """``webauthn.attestation.statement_checks``: an attestation statement, its trust path and the certificate it names."""
 from __future__ import annotations
 
+import json
+import tracemalloc
+
 import pytest
+from fido2.utils import websafe_encode
 from fido2.webauthn import AttestationObject
 
 from server.app.webauthn.attestation import checks as attestation_checks
@@ -33,6 +37,24 @@ def test_a_real_statement_of_each_format_is_accepted(fmt, vector, added):
 
     assert result["signature_valid"] is (None if fmt == "none" else True)
     assert result["attestation_errors"] == []
+
+
+def test_a_number_among_a_safetynet_statements_certificates_is_not_made_bytes():
+    # fido2 refuses this payload before it reads the header, so what is allocated is the check's own.
+    parts = {"x5c": [50_000_000]}, {"ctsProfileMatch": False}
+    response = ".".join([*(websafe_encode(json.dumps(part).encode()) for part in parts), "c2ln"]).encode()
+    auth_data = ceremony_helpers.Authenticator().authenticator_data()
+    attestation_object = AttestationObject(real_vectors.attestation_object("android-safetynet", {"response": response}, auth_data))
+
+    tracemalloc.start()
+    try:
+        result = statement_checks.resolve_signature_validation(attestation_object, bytes(32))
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert result["attestation_errors"] == ["attestation_invalid: ctsProfileMatch must be true!"]
+    assert peak < 4 * 1024 * 1024
 
 
 def test_the_aaguid_compared_is_the_attestation_certificates_not_its_issuers(app):
