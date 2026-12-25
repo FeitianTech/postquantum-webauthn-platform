@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 from flask import Blueprint, current_app, jsonify
 
@@ -55,17 +54,16 @@ def api_get_advanced_credential_artifacts_bulk():
         seen.add(trimmed)
         storage_ids.append(trimmed)
 
-    # Each id is a storage read; a namespace never holds more than its quota, so a longer list
-    # would only hold the worker's threads.
+    # A namespace never holds more than its quota, so a longer list names what it cannot hold.
     if len(storage_ids) > request_limits.artifacts_quota(current_app.config).count:
         return jsonify({"error": "storageIds names more credentials than one visitor can keep."}), 400
 
     metadata_session_id = visitor_session.current_id()
-    artifacts: dict[str, Any] = {}
-    for storage_id in storage_ids if metadata_session_id else []:
-        artifact = credential_artifacts.load_credential_artifact(storage_id, session_id=metadata_session_id)
-        if artifact is not None:
-            artifacts[storage_id] = artifact
+    artifacts = (
+        credential_artifacts.load_credential_artifacts(storage_ids, session_id=metadata_session_id)
+        if metadata_session_id
+        else {}
+    )
 
     return jsonify({"artifacts": artifacts})
 

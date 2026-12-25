@@ -48,11 +48,11 @@ largest is under 10 KB stored: the whole MDS metadata holds about 38,000 values,
 
 What one visitor's namespace keeps (docs/STORAGE.md, "Quotas"): a write past it
 raises ``storage.common.StorageQuotaExceeded``, 409 for a count, 413 for bytes.
-Measured: an advanced registration's artifact is about 10 KB for a classical
-credential and 1 MB for that ML-DSA-87 attestation with its chain, about
-1.3 MB with the page's snapshot; the e2e runs keep one artifact per namespace,
+Measured: an advanced registration's artifact is about 8 KB for a classical
+credential and 125 KB for that ML-DSA-87 attestation with its chain, 14 KB and
+about 300 KB with the page's snapshot; the e2e runs keep one artifact per namespace,
 the goldens four; a heavy visitor's 200 registrations, 20 of them ML-DSA-87
-with chains, about 35 MB. So 1,000 artifacts and 256 MiB of them. Uploaded
+with chains, about 9 MB. So 1,000 artifacts and 256 MiB of them. Uploaded
 metadata is kept one file per entry: the whole MDS metadata, 518 entries, about
 7 MB; the e2e runs keep one entry per namespace. So 2,000 entries and 64 MiB of
 them. A Simple username's list: the goldens hold two credentials under one, the

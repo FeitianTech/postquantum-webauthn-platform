@@ -14,6 +14,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Iterable
 from typing import Any
 
 from .. import visitor_session
@@ -44,6 +45,7 @@ from .common import (
 __all__ = [
     "store_credential_artifact",
     "load_credential_artifact",
+    "load_credential_artifacts",
     "delete_credential_artifact_with_status",
     "refuse_when_full",
     "usage",
@@ -75,6 +77,10 @@ _LOCK_STRIPES = tuple(threading.RLock() for _ in range(64))
 # A merge that loses re-reads and merges into the winner's record. Each other
 # writer wins at most once while it waits, so eight attempts cover eight at once.
 _MERGE_ATTEMPTS = 8
+# What one answer holds of a namespace's artifacts, all of it in memory at once. The page asks for the
+# details its saved credentials lack and keeps those it is given, so its next load asks for the rest.
+BULK_MAX_ARTIFACTS = 100
+BULK_MAX_BYTES = 1024 * 1024
 # What the visitor reads when their saved credentials' artifacts fill their namespace's quota.
 # Each says what to do, so the page adds no advice of its own (shared/failed-response.js).
 _COUNT_FULL = (
@@ -191,7 +197,10 @@ def _decode_stored(payload: bytes | None, source: str) -> dict[str, Any] | None:
 def _read_record(storage_id: str, session_id: str) -> dict[str, Any] | None:
     """The stored record, or ``None`` when nothing is stored or it does not decode (logged)."""
 
-    payload, source = _read_stored(storage_id, session_id)
+    return _decode_or_skip(*_read_stored(storage_id, session_id))
+
+
+def _decode_or_skip(payload: bytes | None, source: str) -> dict[str, Any] | None:
     try:
         return _decode_stored(payload, source)
     except ArtifactUndecodable as exc:
@@ -304,14 +313,39 @@ def load_credential_artifact(
     with _lock_for(normalised, resolved_session):
         stored = _read_record(normalised, resolved_session)
 
-    if not stored or not isinstance(stored, dict):
-        return None
+    return _payload_of(stored)
 
-    payload = stored.get("payload")
-    if isinstance(payload, dict):
-        return payload
 
-    return None
+def _payload_of(record: dict[str, Any] | None) -> dict[str, Any] | None:
+    payload = record.get("payload") if record else None
+    return payload if isinstance(payload, dict) else None
+
+
+def load_credential_artifacts(storage_ids: Iterable[str], *, session_id: str) -> dict[str, dict[str, Any]]:
+    """The stored payloads of ``storage_ids``, by storage id: at most ``BULK_MAX_ARTIFACTS`` of them,
+    ``BULK_MAX_BYTES`` stored bytes together, taken in the order asked.
+
+    Chosen from one listing: an id nothing is stored under is not read, and an artifact that does
+    not fit is passed over for a later one that does.
+    """
+
+    stored = usage(session_id)
+    room = BULK_MAX_BYTES
+    payloads: dict[str, dict[str, Any]] = {}
+    for storage_id in storage_ids:
+        size = stored.get(_artifact_filename(storage_id))
+        if size is None or size > room or len(payloads) == BULK_MAX_ARTIFACTS:
+            continue
+        with _lock_for(storage_id, session_id):
+            content, source = _read_stored(storage_id, session_id)
+        if len(content or b"") > room:
+            # Merged into since the listing.
+            continue
+        room -= len(content or b"")
+        payload = _payload_of(_decode_or_skip(content, source))
+        if payload is not None:
+            payloads[storage_id] = payload
+    return payloads
 
 
 def _merge_payload(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:

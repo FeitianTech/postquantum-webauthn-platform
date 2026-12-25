@@ -46,6 +46,11 @@ A merge that cannot read the record, or whose record does not decode, refuses ra
 than overwrite it, and one whose write raised is re-read: it counts as stored if the
 record holds every merged value.
 
+A stored byte can take 25 in memory once parsed, so one bulk answer holds at most 100
+artifacts, of at most 1 MiB stored together, taken in the order asked. What does not fit
+is left out, as what is not stored is: the page asks for the rest at its next load, and
+opening a credential reads its own artifact.
+
 ## What a registration keeps
 
 A registration's record (the Advanced artifact's `storedCredential`, and the Simple

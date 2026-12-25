@@ -258,7 +258,7 @@ def test_an_artifact_past_the_visitors_bytes_is_refused_with_a_413(make_app, own
 def test_bulk_naming_more_ids_than_the_visitors_count_is_refused_before_any_read(make_app, monkeypatch):
     monkeypatch.setattr(visitor_session, "current_id", lambda **_kwargs: "session-id")
     reads = []
-    monkeypatch.setattr(credential_artifacts, "load_credential_artifact", lambda storage_id, **_kwargs: reads.append(storage_id))
+    monkeypatch.setattr(credential_artifacts, "load_credential_artifacts", lambda storage_ids, **_kwargs: reads.extend(storage_ids) or {})
     client = make_app({request_limits.STORED_ARTIFACTS_KEY: 2}).test_client()
 
     # Repeats count once: two distinct ids are within the count and read.
@@ -271,3 +271,73 @@ def test_bulk_naming_more_ids_than_the_visitors_count_is_refused_before_any_read
     assert response.status_code == 400
     assert response.get_json() == {"error": "storageIds names more credentials than one visitor can keep."}
     assert reads == []
+
+
+BASE = "/api/advanced/credential-artifacts"
+_KIB = 1024
+
+
+@pytest.fixture(params=["on disk", "on Cloud Storage"])
+def visitor(request, client, monkeypatch, own_stores):
+    """A visitor's client, their artifacts on disk, then on the in-memory bucket."""
+
+    if request.param == "on Cloud Storage":
+        fake_gcs.install(monkeypatch, credential_artifacts)
+    monkeypatch.setattr(visitor_session, "ensure_id", lambda: "session-id")
+    monkeypatch.setattr(visitor_session, "current_id", lambda **_kwargs: "session-id")
+    return client
+
+
+def _keep(storage_id, size):
+    """Keep an artifact of about ``size`` stored bytes: its payload."""
+
+    payload = {"text": "x" * size}
+    assert credential_artifacts.store_credential_artifact(storage_id, payload, session_id="session-id")
+    return payload
+
+
+def _bulk(client, storage_ids):
+    response = client.post(f"{BASE}/bulk", json={"storageIds": storage_ids})
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()["artifacts"]
+
+
+def test_bulk_holds_the_first_100_stored_artifacts_asked_for(visitor):
+    asked = [f"cred-{number}" for number in range(120, 0, -1)]
+    for storage_id in asked:
+        _keep(storage_id, 1)
+
+    # Those stored nowhere take none of the hundred places.
+    assert set(_bulk(visitor, ["nowhere-1", *asked[:50], "nowhere-2", *asked[50:]])) == set(asked[:100])
+
+
+def test_bulk_holds_1_mib_of_stored_artifacts_passing_over_what_does_not_fit(visitor):
+    for storage_id, size in (("a", 500), ("larger", 700), ("b", 400), ("later", 300), ("c", 100)):
+        _keep(storage_id, size * _KIB)
+
+    assert set(_bulk(visitor, ["a", "larger", "b", "later", "c"])) == {"a", "b", "c"}
+    # What was left out is what the page asks for at its next load.
+    assert set(_bulk(visitor, ["larger", "later"])) == {"larger", "later"}
+
+
+def test_bulk_counts_what_it_reads_when_an_artifact_grew_since_the_listing(visitor, monkeypatch):
+    for storage_id in ("a", "b", "c"):
+        _keep(storage_id, 1)
+    listed = credential_artifacts.usage("session-id")
+    _keep("a", 700 * _KIB)
+    _keep("b", 700 * _KIB)
+    monkeypatch.setattr(credential_artifacts, "usage", lambda _session_id: listed)
+
+    assert set(_bulk(visitor, ["a", "b", "c"])) == {"a", "c"}
+
+
+def test_bulk_reads_only_what_is_stored_and_fits(client, monkeypatch):
+    bucket = fake_gcs.install(monkeypatch, credential_artifacts)
+    monkeypatch.setattr(visitor_session, "current_id", lambda **_kwargs: "session-id")
+    kept = _keep("stored", 1)
+    _keep("too-large", 1024 * _KIB)
+    bucket.list_calls.clear()
+
+    assert _bulk(client, ["too-large", *(f"nowhere-{number}" for number in range(998)), "stored"]) == {"stored": kept}
+    assert [name for name, _options in bucket.download_options] == [credential_artifacts._artifact_blob("stored", "session-id")]
+    assert len(bucket.list_calls) == 1
