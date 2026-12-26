@@ -19,7 +19,8 @@ from .. import cose_tables, values
 from ..cbor_canonical import _canonical_cbor_dumps
 from .handlers_basic import _prepare_encoder_response
 
-_LABEL = re.compile(r"^\s*(-?\d+)\s*(?:\([^()]*\))?\s*$")
+# Each repeat keeps what it took, so a label is read once through, however long a run of spaces it holds.
+_LABEL = re.compile(r"^\s*+(-?\d++)\s*+(?:\([^()]*+\)\s*+)?$")
 
 
 def encode_cose_key(parsed: Any) -> dict[str, Any]:
