@@ -35,6 +35,12 @@ alone before the ceremony's state is consumed, since the saved credentials besid
 run to megabytes: fido2 parses its clientDataJSON, one string in the body, and 5.8 MiB
 of empty objects there took about 170 MiB. Each can be set in the environment.
 
+An Advanced request's ``publicKey`` holds at most ``MAX_PUBLIC_KEY_OPTIONS_BYTES`` beside its
+lists of credentials, 64 KiB, measured as the response is; not a setting. The ceremonies copy
+its members many times over: a user name is also the user handle when there is none, kept and
+answered as text, hex and base64, so one of 8 MiB took 1.8 GiB. A real one takes about 2 KB,
+and 64 KiB has room for prf inputs for a few hundred credentials.
+
 ``/api/codec`` also reads at most ``MAX_CODEC_ITEMS`` items for one request,
 20,000 unless the environment says otherwise (``decoder/item_budget.py`` says
 what counts, and why that many).
@@ -86,6 +92,8 @@ DEFAULT_MAX_STORED_METADATA_ENTRIES = 2000
 DEFAULT_MAX_STORED_METADATA_BYTES = 64 * _MIB
 DEFAULT_MAX_SIMPLE_CREDENTIALS_PER_USERNAME = 100
 DEFAULT_MAX_METADATA_ENTRY_BYTES = _MIB
+# The most an Advanced request's publicKey holds beside its lists of credentials.
+MAX_PUBLIC_KEY_OPTIONS_BYTES = 64 * 1024
 # The most JSON values one metadata upload's files hold together (routes/json_body.py counts them).
 MAX_METADATA_UPLOAD_VALUES = 200_000
 # The most JSON objects one uploaded metadata entry holds.

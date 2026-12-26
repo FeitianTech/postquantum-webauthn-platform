@@ -1,13 +1,15 @@
-"""The members of an Advanced request's ``publicKey`` that must be of one JSON type.
+"""The members of an Advanced request's ``publicKey`` that must be of one JSON type, and how much it holds.
 
 Each check names the first member that is not the type it must be, or a
-list longer than anything real sends, in a sentence the page shows, before anything reads it.
+list longer than anything real sends, or says that the rest is, in a sentence the page shows,
+before anything reads it.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
+from ...config import request_limits
 from ...webauthn import client_credentials
 
 # Members each ceremony's publicKey must hold as objects, or as lists, when it has them.
@@ -15,6 +17,8 @@ _REGISTRATION_OBJECTS = ("rp", "user", "extensions")
 _REGISTRATION_LISTS = ("excludeCredentials", "pubKeyCredParams")
 _AUTHENTICATION_OBJECTS = ("extensions",)
 _AUTHENTICATION_LISTS = ("allowCredentials",)
+# The lists whose length is bounded on its own; of an entry only its ID is kept or answered.
+_CREDENTIAL_LISTS = ("excludeCredentials", "allowCredentials")
 # Members of rp and user that must be text when there.
 _TEXT_MEMBERS = (("rp", "name"), ("user", "name"), ("user", "displayName"))
 # The most algorithms a registration reads: far above the 20 the form offers, so only a
@@ -33,7 +37,7 @@ TOO_MANY_ALLOWED = (
 
 def registration_refusal(public_key: Any) -> str | None:
     """Why ``public_key``, or a member registration's begin and complete read, is not the JSON type it
-    must be, or is a list longer than they read; else None."""
+    must be, or is a list longer than they read, or holds more than they do; else None."""
 
     if not isinstance(public_key, Mapping):
         return "publicKey must be an object."
@@ -41,12 +45,13 @@ def registration_refusal(public_key: Any) -> str | None:
         _shape_refusal(public_key, _REGISTRATION_OBJECTS, _REGISTRATION_LISTS)
         or _text_member_refusal(public_key)
         or _list_length_refusal(public_key)
+        or size_refusal(public_key)
     )
 
 
 def authentication_refusal(public_key: Any) -> str | None:
     """Why ``public_key``, or a member authentication's begin reads, is not the JSON type it must be,
-    or allowCredentials is longer than it reads; else None."""
+    or allowCredentials is longer than it reads, or the rest holds more than it does; else None."""
 
     if not isinstance(public_key, Mapping):
         return "publicKey must be an object."
@@ -55,7 +60,22 @@ def authentication_refusal(public_key: Any) -> str | None:
         return "rpId must be a non-empty string."
     if refusal is None and client_credentials.too_many(public_key.get("allowCredentials")):
         return TOO_MANY_ALLOWED
-    return refusal
+    return refusal or size_refusal(public_key)
+
+
+def size_refusal(public_key: Mapping[str, Any]) -> str | None:
+    """Why ``public_key`` holds more beside its lists of credentials than a ceremony reads; else None."""
+
+    limit = request_limits.MAX_PUBLIC_KEY_OPTIONS_BYTES
+    size = request_limits.credential_response_size(
+        {name: value for name, value in public_key.items() if name not in _CREDENTIAL_LISTS}
+    )
+    if size <= limit:
+        return None
+    return (
+        f"This request's publicKey is {size:,} bytes beside its lists of credentials, more than the {limit:,} "
+        "this server reads. Shorten its values and try again."
+    )
 
 
 def _is_text(value: Any) -> bool:

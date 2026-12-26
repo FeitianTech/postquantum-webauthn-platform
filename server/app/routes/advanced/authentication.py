@@ -177,7 +177,7 @@ def advanced_authenticate_complete():
 
     listed = assertion_credentials.listed_ids(public_key)
 
-    violation = _attachment_violation(public_key, response)
+    violation = request_members.size_refusal(public_key) or _attachment_violation(public_key, response)
     if violation is not None:
         return _fail({"error": violation})
 
