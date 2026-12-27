@@ -200,6 +200,17 @@ def _metadata_values(raw_bytes: bytes, max_values: int) -> int:
         raise mds_entries.MetadataRefused(f"JSON holding more than {cap:,} values in one upload, more than this server reads") from None
 
 
+def _metadata_objects(payload: Any, max_objects: int) -> int:
+    """How many JSON objects an uploaded file holds; refused past ``max_objects``, what is left of the
+    upload's, before fido2 reads any."""
+
+    objects = mds_entries.object_count(payload)
+    if objects > max_objects:
+        cap = request_limits.MAX_METADATA_UPLOAD_OBJECTS
+        raise mds_entries.MetadataRefused(f"JSON holding more than {cap:,} objects in one upload, more than this server reads")
+    return objects
+
+
 def _read_metadata_json(text: str) -> Any:
     # RFC 8259's JSON: the metadata is answered back, and NaN, or a number beyond a double's
     # range, which Python's reader makes an infinity, would make that answer not JSON.
@@ -207,24 +218,26 @@ def _read_metadata_json(text: str) -> Any:
 
 
 class _UploadedFile(NamedTuple):
-    """One uploaded file read as metadata: its name, its bytes, the entries it holds and how many
-    values its JSON holds (``_metadata_values``)."""
+    """One uploaded file read as metadata: its name, its bytes, the entries it holds, and how many
+    values and objects its JSON holds (``_metadata_values``, ``_metadata_objects``)."""
 
     name: str
     raw_bytes: bytes
     entries: list[Mapping[str, Any]]
     values: int
+    objects: int
 
 
 # A file of an upload as read, or the sentence that refuses it.
 _ReadFile = tuple[_UploadedFile | None, str | None]
 
 
-def _read_uploaded_file(storage: Any, max_values: int) -> _ReadFile:
+def _read_uploaded_file(storage: Any, max_values: int, max_objects: int) -> _ReadFile:
     """One file of an upload, read and expanded into its entries; or the sentence that refuses it.
 
-    Its JSON holds at most ``max_values`` values. A sentence is the app's own (``MetadataRefused``)
-    or one written here: an exception's own text (a reader's, fido2's) is logged at INFO, never answered."""
+    Its JSON holds at most ``max_values`` values and ``max_objects`` objects. A sentence is the
+    app's own (``MetadataRefused``) or one written here: an exception's own text (a reader's,
+    fido2's) is logged at INFO, never answered."""
 
     trimmed = (storage.filename or "").strip() or "metadata.json"
     if not trimmed.lower().endswith(".json"):
@@ -241,6 +254,7 @@ def _read_uploaded_file(storage: Any, max_values: int) -> _ReadFile:
         # Counted before the text is decoded and parsed: both cost more than the bytes.
         values = _metadata_values(raw_bytes, max_values)
         payload: dict[str, Any] = _read_metadata_json(raw_bytes.decode("utf-8-sig"))
+        objects = _metadata_objects(payload, max_objects)
     except UnicodeDecodeError:
         return None, f"{trimmed} is not valid UTF-8 JSON."
     except json.JSONDecodeError as exc:
@@ -259,7 +273,7 @@ def _read_uploaded_file(storage: Any, max_values: int) -> _ReadFile:
     except (TypeError, ValueError) as exc:
         logger.info("Could not read the entries of the uploaded file %s", trimmed, exc_info=exc)
         return None, f"{trimmed}: {mds_entries.UNREADABLE_ENTRY}"
-    return _UploadedFile(trimmed, raw_bytes, list(entry_payloads), values), None
+    return _UploadedFile(trimmed, raw_bytes, list(entry_payloads), values, objects), None
 
 
 def _read_files(file_entries: list[Any]) -> list[_ReadFile]:
@@ -267,10 +281,12 @@ def _read_files(file_entries: list[Any]) -> list[_ReadFile]:
 
     read_files: list[_ReadFile] = []
     values_left = request_limits.MAX_METADATA_UPLOAD_VALUES
+    objects_left = request_limits.MAX_METADATA_UPLOAD_OBJECTS
     for storage in file_entries:
-        uploaded, refusal = _read_uploaded_file(storage, values_left)
+        uploaded, refusal = _read_uploaded_file(storage, values_left, objects_left)
         if uploaded is not None:
             values_left -= uploaded.values
+            objects_left -= uploaded.objects
         read_files.append((uploaded, refusal))
     return read_files
 

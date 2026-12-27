@@ -360,6 +360,37 @@ def test_an_entry_holding_more_objects_than_the_server_reads_is_refused_unread_a
     assert read == ["At the bound", "Small"]
 
 
+def test_objects_spread_over_an_uploads_entries_are_refused_past_what_the_server_reads_in_one(
+    mds_fixture_snapshot, client, monkeypatch
+):
+    # Each entry is at its own bound, and the file, an object itself, one object past the upload's.
+    read = _entries_read(monkeypatch)
+    spread = {"entries": [_with_objects("Spread", 500)] * 30}
+
+    response = _posted(client, ("spread.json", json.dumps(spread).encode()), ("small.json", json.dumps(minimal_entry("Small")).encode()))
+
+    assert response.status_code == 200
+    assert [item["source"]["originalFilename"] for item in response.get_json()["items"]] == ["small.json"]
+    assert response.get_json()["errors"] == [
+        "spread.json: JSON holding more than 15,000 objects in one upload, more than this server reads"
+    ]
+    assert read == ["Small"]
+
+
+def test_the_objects_of_an_uploads_files_are_counted_together(mds_fixture_snapshot, client, monkeypatch):
+    # Each file is an entry and its statement: 2 of the 4 objects one upload may hold.
+    monkeypatch.setattr(request_limits, "MAX_METADATA_UPLOAD_OBJECTS", 4)
+    files = [(f"{name}.json", json.dumps(minimal_entry(name)).encode()) for name in ("first", "second", "third")]
+
+    response = _posted(client, *files)
+
+    assert response.status_code == 200
+    assert [item["source"]["originalFilename"] for item in response.get_json()["items"]] == ["first.json", "second.json"]
+    assert response.get_json()["errors"] == [
+        "third.json: JSON holding more than 4 objects in one upload, more than this server reads"
+    ]
+
+
 def test_the_whole_mds_metadata_is_taken_in_one_upload(mds_fixture_snapshot, client):
     # As FIDO publishes it: about 560 entries in 7.4 MB, holding 7,300 JSON objects. The fixture's
     # real entries, repeated, each with an icon and status reports that bring it to the published
