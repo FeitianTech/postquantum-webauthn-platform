@@ -53,15 +53,19 @@ def _check_cost(fmt: str, statement: Mapping[str, Any]) -> None:
         if fmt == "android-safetynet":
             header, _payload, _signature = statement["response"].split(b".")
             x5c = json.loads(websafe_decode(header).decode("utf8"))["x5c"]
-            # No CBOR bound counts these: they are in the header's JSON.
-            if len(x5c) > MAX_ATTESTATION_CHAIN_LENGTH:
-                raise InvalidData(f"x5c holds more than {MAX_ATTESTATION_CHAIN_LENGTH} certificates")
+        else:
+            x5c = statement["x5c"]
+        # Each certificate is verified against the next, and again up to a metadata root. fido2 reads an
+        # object or a text in SafetyNet's JSON as it does a list; in CBOR, one that is no list is left to it.
+        if (isinstance(x5c, list) or fmt == "android-safetynet") and len(x5c) > MAX_ATTESTATION_CHAIN_LENGTH:
+            raise InvalidData(f"x5c holds more than {MAX_ATTESTATION_CHAIN_LENGTH} certificates")
+        if fmt == "android-safetynet":
             first = next(iter(x5c))
             if isinstance(first, int):  # fido2 makes a number that many zero bytes: no certificate
                 return
             certificate = websafe_decode(first)  # as fido2 does: text, or the byte values of one in a list
         else:
-            certificate = statement["x5c"][0]
+            certificate = x5c[0]
         key = certificate_keys.public_key(x509.load_der_x509_certificate(certificate))
     except (InvalidData, certificate_keys.DiffieHellmanKeyError):
         raise

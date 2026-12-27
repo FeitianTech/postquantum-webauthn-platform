@@ -23,8 +23,9 @@ MAX_ATTESTATION_CERTIFICATE_BYTES = 64 * 1024
 # cannot be read. Each costs many times its bytes, and real certificates hold about a dozen.
 MAX_CERTIFICATE_EXTENSIONS = 100
 
-# The most x5c certificates read: a longer chain keeps its first ones. A real
-# one is a leaf, perhaps an intermediate or two, and a root.
+# The most x5c certificates read: a longer chain keeps its first ones, and its
+# statement is not verified (``statement_checks``). A real one is a leaf, perhaps
+# an intermediate or two, and a root.
 MAX_ATTESTATION_CHAIN_LENGTH = 10
 
 # What cryptography raises reading the extensions of a certificate it loaded,

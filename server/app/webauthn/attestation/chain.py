@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature as _InvalidSignature
 from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import dsa, rsa
 from fido2.attestation import InvalidSignature
 
 from .. import certificate_keys
@@ -21,10 +22,22 @@ from .certificate_names import subject_text
 
 __all__ = ["check_issuers", "verify_certificate_chain"]
 
+# FIDO's metadata has RSA keys of at most 4,096 bits, with the exponents 3, 37 and 65537, of 17 bits at
+# most. A long key or exponent, like a long DSA key (WebAuthn has none), takes a millisecond or more a
+# signature, and a registration can have some 35 verified: its chain twice, and each root of its issuer's name.
+MAX_RSA_ISSUER_BITS = 8192
+MAX_RSA_EXPONENT_BITS = 32
+
 
 def _verify_issued_by(child: x509.Certificate, issuer: x509.Certificate) -> None:
     try:
-        certificate_keys.public_key(issuer)  # verify_directly_issued_by loads it again
+        key = certificate_keys.public_key(issuer)  # verify_directly_issued_by loads it again
+        if isinstance(key, dsa.DSAPublicKey):
+            raise ValueError("a DSA key")
+        if isinstance(key, rsa.RSAPublicKey) and key.key_size > MAX_RSA_ISSUER_BITS:
+            raise ValueError(f"an RSA key longer than {MAX_RSA_ISSUER_BITS} bits")
+        if isinstance(key, rsa.RSAPublicKey) and key.public_numbers().e.bit_length() > MAX_RSA_EXPONENT_BITS:
+            raise ValueError(f"an RSA key whose exponent is longer than {MAX_RSA_EXPONENT_BITS} bits")
     except (ValueError, UnsupportedAlgorithm) as exc:
         raise ValueError(f"Unsupported issuer key: {exc}") from None
     try:
@@ -40,7 +53,7 @@ def verify_certificate_chain(chain: Sequence[bytes]) -> None:
 
     Raises fido2's ``InvalidSignature`` for a certificate the next did not issue and
     ``ValueError`` for a certificate that does not parse or an issuer key that does
-    not load.
+    not load or is not supported.
     """
 
     certificates = [x509.load_der_x509_certificate(bytes(der)) for der in chain]

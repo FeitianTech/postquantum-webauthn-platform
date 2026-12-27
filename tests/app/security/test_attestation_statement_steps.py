@@ -69,6 +69,17 @@ def _tpm(*, aaguid_extension: bytes | None = None, ver: str | None = "2.0", cert
     return build
 
 
+def _with_certificates(count: int, build: Any):
+    """``build``'s statement with ``count`` certificates in its x5c, its own first."""
+
+    def built(*made) -> tuple[str, dict[str, Any]]:
+        fmt, statement = build(*made)
+        first = statement.get("x5c", [ISSUER])[0]
+        return fmt, {**statement, "x5c": [first] + [ISSUER] * (count - 1)}
+
+    return built
+
+
 def _apple(certified: Any = None):
     """An Apple statement (L3 8.8) whose certificate is for ``certified``, the credential's own key by default."""
 
@@ -174,11 +185,12 @@ def _register_in_both_tabs(authenticator: Authenticator, attestation: Any) -> tu
     "attestation",
     [
         _tpm(), _tpm(aaguid_extension=b"\x04\x10" + AAGUID), _apple(), _u2f(), _packed_self(), _packed(),
-        _packed(x5c=lambda certificate: [certificate] * 11), _safetynet(x5c=lambda certificate: [certificate] * 10),
+        _with_certificates(10, _packed()), _with_certificates(10, _tpm()), _with_certificates(10, _apple()),
+        _safetynet(x5c=lambda certificate: [certificate] * 10),
     ],
     ids=[
         "tpm", "tpm-with-aaguid", "apple", "fido-u2f", "packed-self", "packed-16384-bits",
-        "packed-11-certificates", "safetynet-10-certificates",
+        "packed-10-certificates", "tpm-10-certificates", "apple-10-certificates", "safetynet-10-certificates",
     ],
 )
 def test_a_statement_with_every_step_right_is_accepted_in_both_tabs(simple_storage, advanced_storage, attestation):
@@ -212,11 +224,16 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
         (None, _packed(LONG_KEY, lambda certificate: {0: certificate}), TOO_LONG),
         (None, _safetynet(LONG_KEY, lambda certificate: {certificate: 0}), TOO_LONG),
         (None, _safetynet(LONG_KEY, lambda certificate: [list(certificate.encode())]), TOO_LONG),
+        (None, _with_certificates(11, _packed()), TOO_MANY),
+        (None, _with_certificates(11, _tpm()), TOO_MANY),
+        (None, _with_certificates(11, _apple()), TOO_MANY),
+        (None, _with_certificates(11, _u2f()), TOO_MANY),
         (None, _safetynet(x5c=lambda certificate: [certificate] * 11), TOO_MANY),
         (None, _safetynet(x5c=lambda certificate: ["", *[certificate] * 10]), TOO_MANY),
         (None, _safetynet(x5c=lambda certificate: dict.fromkeys([certificate, *map(str, range(1000, 1010))])), TOO_MANY),
         (None, _u2f(lambda certificate: [certificate] * 2), "x5c does not hold exactly one certificate"),
         (None, _u2f(lambda certificate: {0: certificate}), NOT_A_LIST),
+        (None, _packed(x5c=lambda certificate: dict.fromkeys(range(11), certificate)), NOT_A_LIST),
         (_with_key(lambda key: {**key, 3: -47, -1: 8}), _u2f(), NOT_A_U2F_KEY),
         (_with_key(lambda key: {**key, -2: b"\x01" * 33}), _u2f(), NOT_A_U2F_KEY),
         (_with_key(lambda key: {**key, -3: b"\x01" * 31}), _u2f(), NOT_A_U2F_KEY),
@@ -226,8 +243,9 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
         "tpm-other-aaguid", "tpm-malformed-aaguid", "tpm-ver-1.2", "tpm-no-ver", "apple-other-key", "apple-rsa-key", "apple-long-rsa-key",
         "tpm-long-rsa-key", "packed-long-rsa-key", "packed-long-rsa-key-x5c-a-map", "safetynet-long-rsa-key-x5c-an-object",
         "safetynet-long-rsa-key-a-list-of-byte-values",
+        "packed-11-certificates", "tpm-11-certificates", "apple-11-certificates", "u2f-11-certificates",
         "safetynet-11-certificates", "safetynet-11-the-first-unreadable", "safetynet-11-in-an-object",
-        "u2f-two-certificates", "u2f-x5c-a-map", "u2f-secp256k1", "u2f-long-x", "u2f-short-y", "packed-empty-x5c",
+        "u2f-two-certificates", "u2f-x5c-a-map", "packed-x5c-a-map-of-11", "u2f-secp256k1", "u2f-long-x", "u2f-short-y", "packed-empty-x5c",
     ],
 )
 def test_a_step_fido2_leaves_out_fails_the_statement_in_both_tabs(
