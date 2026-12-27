@@ -63,6 +63,9 @@ _FEW_ENTRIES = 10
 _FEW_OBJECTS = 500
 _UPLOADS_BUSY = "The server is reading other metadata uploads: try again in a few seconds."
 
+# The longest whole number an uploaded file may hold (_short_integer).
+_MAX_INTEGER_DIGITS = 32
+
 
 def _custom_entries_state(metadata_session_id: str | None) -> str:
     """Whether the visitor's namespace holds uploaded metadata: "present" or "none",
@@ -178,6 +181,16 @@ def _refuse_json_constant(constant: str) -> Any:
     raise mds_entries.MetadataRefused(f"{constant} is not JSON (RFC 8259 has no NaN or Infinity)")
 
 
+def _short_integer(text: str) -> int:
+    # Python reads and writes a whole number in time quadratic in its digits, up to its own limit of
+    # 4,300, and an upload is read and written some ten times. The longest in FIDO's metadata has 11.
+    if len(text.lstrip("-")) > _MAX_INTEGER_DIGITS:
+        raise mds_entries.MetadataRefused(
+            f"JSON holding a whole number of more than {_MAX_INTEGER_DIGITS} digits, longer than this server reads"
+        )
+    return int(text)
+
+
 def _finite_number(text: str) -> float:
     number = float(text)
     if not math.isfinite(number):
@@ -215,7 +228,7 @@ def _metadata_objects(payload: Any, max_objects: int) -> int:
 def _read_metadata_json(text: str) -> Any:
     # RFC 8259's JSON: the metadata is answered back, and NaN, or a number beyond a double's
     # range, which Python's reader makes an infinity, would make that answer not JSON.
-    return json.loads(text, parse_constant=_refuse_json_constant, parse_float=_finite_number)
+    return json.loads(text, parse_constant=_refuse_json_constant, parse_float=_finite_number, parse_int=_short_integer)
 
 
 class _UploadedFile(NamedTuple):

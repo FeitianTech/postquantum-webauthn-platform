@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fido2 import cbor, cose
 
 from server.app import encoding
-from server.app.webauthn import client_credentials
+from server.app.webauthn import cbor_bounds, client_credentials
 from tests.app.characterization import material
 
 AAGUID = bytes.fromhex("00112233445566778899aabbccddeeff")
 FIELDS = client_credentials.CredentialFields(aaguid=("aaguid",), credential_id=("credentialId",), public_key=("publicKey",))
 MAX_KEY = client_credentials.MAX_PUBLIC_KEY_BYTES
+MAX_ITEMS = 64
 
 
 def _entry(public_key: bytes) -> dict[str, str]:
@@ -84,6 +87,32 @@ def test_a_key_longer_than_the_cap_is_refused_before_it_is_decoded(monkeypatch):
         client_credentials.read_key_material(_entry(_empty_maps(MAX_KEY + 1)), FIELDS)
 
 
+def _key_with(member) -> bytes:
+    """A real ES256 key with one member more, one no algorithm reads."""
+
+    return cbor.encode({**material.Authenticator("saved", key_type="es256").cose_key, 100: member})
+
+
+def test_a_key_of_as_many_items_as_a_key_may_hold_is_read():
+    # The map, its five members' names and values, the sixth's name and its list: 13 items.
+    public_key = _key_with([0] * (MAX_ITEMS - 13))
+
+    assert client_credentials.read_key_material(_entry(public_key), FIELDS).public_key == public_key
+
+
+@pytest.mark.parametrize(
+    "member",
+    [[0] * (MAX_ITEMS - 12), functools.reduce(lambda inner, _level: [inner], range(cbor_bounds.MAX_DEPTH), [0] * MAX_ITEMS)],
+    ids=["one-more", "nested-deep"],
+)
+def test_a_key_of_more_items_than_a_key_may_hold_is_refused_before_it_is_decoded(monkeypatch, member):
+    public_key = _key_with(member)
+    monkeypatch.setattr(cbor, "decode", lambda _data: pytest.fail("fido2's decoder was handed a key of too many items"))
+
+    with pytest.raises(ValueError, match="more CBOR items than any real key"):
+        client_credentials.read_key_material(_entry(public_key), FIELDS)
+
+
 def test_a_key_at_the_cap_is_decoded(monkeypatch):
     decoded: list[int] = []
 
@@ -94,5 +123,5 @@ def test_a_key_at_the_cap_is_decoded(monkeypatch):
     monkeypatch.setattr(cbor, "decode", _decode)
 
     with pytest.raises(ValueError, match="^decoded$"):
-        client_credentials.read_key_material(_entry(_empty_maps(MAX_KEY)), FIELDS)
+        client_credentials.read_key_material(_entry(b"\x59" + (MAX_KEY - 3).to_bytes(2, "big") + bytes(MAX_KEY - 3)), FIELDS)
     assert decoded == [MAX_KEY]

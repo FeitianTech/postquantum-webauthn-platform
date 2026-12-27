@@ -119,6 +119,37 @@ def test_a_files_name_is_kept_up_to_255_characters_and_asked_whole_whether_it_is
     assert [info["original_filename"] for info in infos] == names
 
 
+@pytest.mark.parametrize("digits", ["1" * 33, "-" + "1" * 33, "1" * 5_000], ids=["33", "minus-33", "5000"])
+def test_an_uploaded_whole_number_of_more_than_32_digits_is_refused(mds_fixture_snapshot, client, digits):
+    response = _upload_numbered(client, digits)
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "items": [],
+        "errors": ["numbered.json: JSON holding a whole number of more than 32 digits, longer than this server reads"],
+    }
+
+
+@pytest.mark.parametrize("digits", ["1" * 32, "-" + "1" * 32], ids=["32", "minus-32"])
+def test_an_uploaded_whole_number_of_32_digits_is_kept(mds_fixture_snapshot, client, digits):
+    response = _upload_numbered(client, digits)
+
+    assert response.status_code == 200
+    kept = client.get(f"/api/mds/metadata/resolve?aaguid={minimal_entry('Numbered')['aaguid']}")
+    assert kept.get_json()["entry"]["metadataStatement"]["unknown"] == int(digits)
+
+
+def _upload_numbered(client, digits: str):
+    entry = minimal_entry("Numbered")
+    entry["metadataStatement"]["unknown"] = "the number"
+    text = json.dumps(entry).replace('"the number"', digits)
+    return client.post(
+        "/api/mds/metadata/upload",
+        data={"files": (io.BytesIO(text.encode()), "numbered.json")},
+        content_type="multipart/form-data",
+    )
+
+
 def test_an_upload_past_the_visitors_quota_saves_and_copies_nothing(mds_fixture_snapshot, make_app, monkeypatch):
     copied = []
     monkeypatch.setattr(

@@ -16,7 +16,7 @@ from fido2.cose import CoseKey
 from fido2.webauthn import AttestedCredentialData
 
 from .. import encoding
-from . import client_binary, mldsa
+from . import cbor_bounds, client_binary, mldsa
 
 # The most saved credentials one request may send: more than one browser's storage holds
 # (about 1,470 of the smallest saved records fit localStorage's 5 MB), so no real browser
@@ -30,6 +30,10 @@ TOO_MANY_CREDENTIALS = (
 # The longest saved public key read: the largest real COSE key, ML-DSA-87's, is 2,602 bytes.
 # fido2's CBOR decoder is quadratic in time, so a longer key is refused before it is decoded.
 MAX_PUBLIC_KEY_BYTES = 8 * 1024
+# The most CBOR items it may hold: a real key has at most 11 (an EC one: its map, and five names and
+# values). A sign-in may send 2,000 keys: at 64 items each they take half a second to read, at the
+# 400 a ceremony's response may hold (``cbor_bounds.MAX_ITEMS``) five times that.
+MAX_PUBLIC_KEY_ITEMS = 64
 
 
 def too_many(raw_credentials: Any) -> bool:
@@ -115,6 +119,9 @@ def read_key_material(entry: Mapping[str, Any], fields: CredentialFields) -> Key
     public_key = read(public_key_raw)
     if len(public_key) > MAX_PUBLIC_KEY_BYTES:
         raise ValueError(f"This saved credential's public key is longer than {MAX_PUBLIC_KEY_BYTES:,} bytes, longer than any real key.")
+    # Counted however deep they nest: a walk that stopped at a depth would miss the items below it.
+    if cbor_bounds.walk(public_key, max_depth=len(public_key), max_items=MAX_PUBLIC_KEY_ITEMS).items > MAX_PUBLIC_KEY_ITEMS:
+        raise ValueError("This saved credential's public key holds more CBOR items than any real key.")
 
     cose_key = CoseKey.parse(mldsa.with_raw_public_key(cbor.decode(public_key)))
     attested = AttestedCredentialData.create(aaguid, credential_id, cose_key)
