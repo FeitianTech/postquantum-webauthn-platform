@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import types
 
 import pytest
 
@@ -424,3 +425,92 @@ def test_on_disk_a_namespace_whose_folder_cannot_be_listed_refuses_a_write_under
 
     with pytest.raises(StorageReadError, match="could not be listed"):
         _store("one", {"x": 1})
+
+
+_ROOMY = storage_common.Quota(count=10, total_bytes=100 * 1024 * 1024)
+_MOST_BYTES = 1024 * 1024
+_MOST_VALUES = 20_000
+_TOO_LARGE = (
+    413,
+    "This credential's details are more than this server keeps for one saved credential "
+    "(1 MiB, or 20,000 values), so they were not saved.",
+)
+
+
+@pytest.fixture
+def same_time(monkeypatch):
+    """Every record written at one time, so that its size is its payload's alone."""
+
+    monkeypatch.setattr(credential_artifacts, "time", types.SimpleNamespace(time=lambda: 1.0))
+
+
+def _store_roomy(storage_id, payload, *, merge=False):
+    return credential_artifacts.store_credential_artifact(storage_id, payload, merge=merge, session_id=SESSION, quota=_ROOMY)
+
+
+def _text(size):
+    """A payload stored in ``size`` bytes under a storage id of one character."""
+
+    empty = credential_artifacts._updated_record("a", None, {"x": ""}, merge=False, timestamp=1.0)
+    return {"x": "a" * (size - len(credential_artifacts._encode_record(empty)))}
+
+
+def _numbers(values):
+    """A payload of a list, stored as ``values`` counted values: the record's five, the list's bracket and its commas."""
+
+    return {"x": [0] * (values - 5)}
+
+
+@pytest.mark.parametrize(("most", "payload"), [(_MOST_BYTES, _text), (_MOST_VALUES, _numbers)], ids=["bytes", "values"])
+def test_an_artifact_is_stored_up_to_1_mib_and_20000_values_whole_or_merged(either_store, same_time, most, payload):
+    assert _store_roomy("a", payload(most))
+    assert _store_roomy("b", payload(most - 100))
+
+    for storage_id, update, merge in (("a", payload(most + 1), False), ("a", {"y": [0, 1]}, True), ("b", {"y": [[0] * 200]}, True)):
+        with pytest.raises(storage_common.StorageQuotaExceeded) as refused:
+            _store_roomy(storage_id, update, merge=merge)
+        assert (refused.value.status, refused.value.sentence) == _TOO_LARGE
+    assert credential_artifacts.load_credential_artifact("a", session_id=SESSION) == payload(most)
+    assert credential_artifacts.load_credential_artifact("b", session_id=SESSION) == payload(most - 100)
+
+
+def _store_unbounded(storage_id, payload):
+    """Without a quota, as no route writes: as an earlier release stored it."""
+
+    assert credential_artifacts.store_credential_artifact(storage_id, payload, session_id=SESSION)
+
+
+@pytest.mark.parametrize(
+    ("most", "payload"),
+    [(1024 * 1024, _text), (100_000, _numbers)],
+    ids=["bytes", "values"],
+)
+def test_a_bulk_answers_up_to_1_mib_and_100000_values(either_store, same_time, most, payload):
+    _store_unbounded("a", payload(most // 2))
+    _store_unbounded("b", payload(most - most // 2))
+    _store_unbounded("c", payload(most - most // 2 + 1))
+
+    assert set(credential_artifacts.load_credential_artifacts(["a", "b"], session_id=SESSION)) == {"a", "b"}
+    assert set(credential_artifacts.load_credential_artifacts(["a", "c"], session_id=SESSION)) == {"a"}
+
+
+def test_a_bulk_reads_no_further_than_the_artifact_that_passes_its_values(bucket):
+    for storage_id in ("a", "b", "c"):
+        _store_unbounded(storage_id, _numbers(credential_artifacts.BULK_MAX_VALUES // 2 + 10))
+
+    assert set(credential_artifacts.load_credential_artifacts(["a", "b", "c"], session_id=SESSION)) == {"a"}
+    assert [name for name, _options in bucket.download_options] == [_blob("a"), _blob("b")]
+
+
+def test_an_artifact_an_earlier_release_kept_larger_is_read_merged_into_unless_it_grows_replaced_and_deleted(either_store):
+    old = {"x": "a" * _MOST_BYTES, "note": "long enough"}
+    _store_unbounded("one", old)
+
+    assert credential_artifacts.load_credential_artifact("one", session_id=SESSION) == old
+    with pytest.raises(storage_common.StorageQuotaExceeded):
+        _store_roomy("one", {"more": 1}, merge=True)
+    assert _store_roomy("one", {"note": "short"}, merge=True)
+    assert credential_artifacts.load_credential_artifact("one", session_id=SESSION) == {**old, "note": "short"}
+    assert _store_roomy("one", {"y": 1})
+    assert credential_artifacts.load_credential_artifact("one", session_id=SESSION) == {"y": 1}
+    assert credential_artifacts.delete_credential_artifact_with_status("one", session_id=SESSION) == "deleted"

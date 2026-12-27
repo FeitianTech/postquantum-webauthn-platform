@@ -46,9 +46,10 @@ A merge that cannot read the record, or whose record does not decode, refuses ra
 than overwrite it, and one whose write raised is re-read: it counts as stored if the
 record holds every merged value.
 
-A stored byte can take 25 in memory once parsed, so one bulk answer holds at most 100
-artifacts, of at most 1 MiB stored together, taken in the order asked. What does not fit
-is left out, as what is not stored is: the page asks for the rest at its next load, and
+What a stored artifact takes in memory once parsed can be many times its size, and is set
+by how many JSON values it holds. So one bulk answer holds at most 100 artifacts, of at
+most 1 MiB and 100,000 values together, taken in the order asked. What does not fit is
+left out, as what is not stored is: the page asks for the rest at its next load, and
 opening a credential reads its own artifact.
 
 ## What a registration keeps
@@ -91,9 +92,13 @@ environment in `config/request_limits.py` (`deploy/README.md` lists them). A wri
 past one raises `common.StorageQuotaExceeded` before anything is written, and
 `routes/errors.py` answers it with its sentence: 409 for a count, 413 for bytes.
 
-- Credential artifacts: 1,000 in a namespace, and 256 MiB of them. A new artifact
-  past the count is refused, and so is a write that would take the namespace's
-  artifacts past the bytes; a write that shrinks an artifact never is. An Advanced
+- Credential artifacts: 1,000 in a namespace, 256 MiB of them, and each at most 1 MiB
+  and 20,000 JSON values (`MAX_ARTIFACT_BYTES` and `MAX_ARTIFACT_VALUES` in
+  `credential_artifacts.py`, not settings), since a request parses the one it reads
+  whole. A new artifact past the count is refused, and so is a write that would take an
+  artifact or the namespace's artifacts past these; one an earlier release stored over
+  1 MiB can still be written as long as it does not grow. A write that shrinks an
+  artifact is never refused for the namespace's bytes. An Advanced
   registration's begin refuses a namespace they already fill, so the authenticator
   is not asked for a credential that could not be kept; its complete refuses one
   that filled meanwhile, with the challenge's trace.

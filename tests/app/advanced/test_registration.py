@@ -11,6 +11,7 @@ from server.app import visitor_session
 from server.app.config import relying_party, request_limits
 from server.app.routes.advanced import algorithms as advanced_algorithms
 from server.app.routes.advanced import registration_attestation, registration_record
+from server.app.storage import credential_artifacts
 from server.app.storage.common import StorageReadError
 from server.app.webauthn import cose_algorithms
 from server.app.webauthn.attestation import certificates as attestation_certificates
@@ -608,6 +609,20 @@ def test_begin_refuses_a_visitor_whose_artifacts_fill_the_bytes(make_app, own_st
             "Delete ones you no longer use and try again."
         )
     }
+
+
+def test_a_registration_whose_record_is_larger_than_one_artifact_may_be_is_refused_with_its_trace(
+    make_app, own_stores, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(credential_artifacts, "MAX_ARTIFACT_BYTES", 4096)
+    client = make_app().test_client()
+
+    complete = register(client)
+
+    assert complete.status_code == 413
+    assert "more than this server keeps for one saved credential" in complete.get_json()["error"]
+    assert (complete.get_json()["challengeSource"], complete.get_json()["challengeStatus"]) == ("server-session", "fresh")
+    assert list((tmp_path / "credential-artifacts").rglob("*.json")) == []
 
 
 def test_a_complete_whose_artifacts_filled_meanwhile_is_refused_with_its_trace_and_stores_nothing(

@@ -81,6 +81,12 @@ _MERGE_ATTEMPTS = 8
 # details its saved credentials lack and keeps those it is given, so its next load asks for the rest.
 BULK_MAX_ARTIFACTS = 100
 BULK_MAX_BYTES = 1024 * 1024
+BULK_MAX_VALUES = 100_000
+# How large an artifact may grow, by a merge too: each request parses the one it reads whole, and what
+# that costs is set by its values more than by its bytes. The largest real artifact measured holds
+# under 2,000.
+MAX_ARTIFACT_BYTES = 1024 * 1024
+MAX_ARTIFACT_VALUES = 20_000
 # What the visitor reads when their saved credentials' artifacts fill their namespace's quota.
 # Each says what to do, so the page adds no advice of its own (shared/failed-response.js).
 _COUNT_FULL = (
@@ -94,6 +100,12 @@ _BYTES_PAST = (
 _BYTES_FULL = (
     "This browser's saved credentials already take the {size} this server keeps for one visitor. "
     "Delete ones you no longer use and try again."
+)
+
+# No advice: what is large may be the attestation, which the visitor cannot shorten.
+_ARTIFACT_TOO_LARGE = (
+    "This credential's details are more than this server keeps for one saved credential "
+    "({size}, or {values} values), so they were not saved."
 )
 
 
@@ -222,6 +234,12 @@ def _encode_record(record: dict[str, Any]) -> bytes:
     return json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+def _value_count(encoded: bytes) -> int:
+    """About how many JSON values ``encoded`` holds: its commas and opening brackets, those in its texts too."""
+
+    return encoded.count(b",") + encoded.count(b"[") + encoded.count(b"{")
+
+
 def _write_record(storage_id: str, session_id: str, encoded: bytes) -> None:
     if common.using_gcs():
         blob_name = _artifact_blob(storage_id, session_id)
@@ -274,16 +292,23 @@ def refuse_when_full(session_id: str | None, quota: Quota) -> None:
         raise StorageQuotaExceeded(413, _BYTES_FULL.format(size=describe_size(quota.total_bytes)))
 
 
-def _check_quota(quota: Quota | None, session_id: str, storage_id: str, size: int) -> None:
+def _check_quota(quota: Quota | None, session_id: str, storage_id: str, encoded: bytes) -> None:
     """Refuse a write past the namespace's quota: a new artifact past the count (409), or one that
-    grows the namespace's artifacts past their bytes (413). One that shrinks is never refused."""
+    grows the namespace's artifacts past their bytes (413); and one larger than an artifact may be
+    (413), unless an earlier release stored it larger than that and it does not grow."""
 
     if quota is None:
         return
     stored = usage(session_id)
     current = stored.get(_artifact_filename(storage_id))
+    size = len(encoded)
     if current is None and len(stored) >= quota.count:
         raise StorageQuotaExceeded(409, _COUNT_FULL.format(count=f"{quota.count:,}"))
+    most = max(current or 0, MAX_ARTIFACT_BYTES)
+    if size > most or (most == MAX_ARTIFACT_BYTES and _value_count(encoded) > MAX_ARTIFACT_VALUES):
+        raise StorageQuotaExceeded(
+            413, _ARTIFACT_TOO_LARGE.format(size=describe_size(MAX_ARTIFACT_BYTES), values=f"{MAX_ARTIFACT_VALUES:,}")
+        )
     if size > (current or 0) and sum(stored.values()) - (current or 0) + size > quota.total_bytes:
         raise StorageQuotaExceeded(413, _BYTES_PAST.format(size=describe_size(quota.total_bytes)))
 
@@ -323,14 +348,15 @@ def _payload_of(record: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def load_credential_artifacts(storage_ids: Iterable[str], *, session_id: str) -> dict[str, dict[str, Any]]:
     """The stored payloads of ``storage_ids``, by storage id: at most ``BULK_MAX_ARTIFACTS`` of them,
-    ``BULK_MAX_BYTES`` stored bytes together, taken in the order asked.
+    ``BULK_MAX_BYTES`` stored bytes and ``BULK_MAX_VALUES`` values together, taken in the order asked.
 
     Chosen from one listing: an id nothing is stored under is not read, and an artifact that does
-    not fit is passed over for a later one that does.
+    not fit is passed over for a later one that does. Its values are known only once it is read,
+    so the first one to pass them ends the answer.
     """
 
     stored = usage(session_id)
-    room = BULK_MAX_BYTES
+    room, values = BULK_MAX_BYTES, BULK_MAX_VALUES
     payloads: dict[str, dict[str, Any]] = {}
     for storage_id in storage_ids:
         size = stored.get(_artifact_filename(storage_id))
@@ -342,6 +368,9 @@ def load_credential_artifacts(storage_ids: Iterable[str], *, session_id: str) ->
             # Merged into since the listing.
             continue
         room -= len(content or b"")
+        values -= _value_count(content or b"")
+        if values < 0:
+            break
         payload = _payload_of(_decode_or_skip(content, source))
         if payload is not None:
             payloads[storage_id] = payload
@@ -396,7 +425,7 @@ def store_credential_artifact(
             existing = _record_to_merge_into(normalised, resolved_session) if merge else None
             record = _updated_record(normalised, existing, payload, merge=merge, timestamp=timestamp)
             encoded = _encode_record(record)
-            _check_quota(quota, resolved_session, normalised, len(encoded))
+            _check_quota(quota, resolved_session, normalised, encoded)
             try:
                 _write_record(normalised, resolved_session, encoded)
             except Exception:
@@ -446,7 +475,7 @@ def _merge_on_gcs(
             raise StorageReadError(str(exc)) from exc
         record = _updated_record(storage_id, existing, payload, merge=True, timestamp=timestamp)
         encoded = _encode_record(record)
-        _check_quota(quota, session_id, storage_id, len(encoded))
+        _check_quota(quota, session_id, storage_id, encoded)
         try:
             if upload_bytes_if_generation(blob_name, encoded, generation=generation, content_type="application/json"):
                 return True
