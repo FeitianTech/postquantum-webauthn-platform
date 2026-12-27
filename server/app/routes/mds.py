@@ -30,6 +30,7 @@ from ..storage import common as storage_common
 from ..storage import github_mirror, session_metadata
 from ..storage.common import StorageReadError
 from ..webauthn.attestation import certificates as attestation_certificates
+from ..webauthn.attestation.constants import MAX_ATTESTATION_CERTIFICATE_BYTES
 from . import assets, json_body
 
 # The HTTP rules, registered on the app by server.app.app.
@@ -487,6 +488,8 @@ def api_decode_mds_certificate():
         certificate_bytes = encoding.try_decode_base64url(certificate_value)
     if certificate_bytes is None:
         return jsonify({"error": "Invalid certificate encoding."}), 400
+    if len(certificate_bytes) > MAX_ATTESTATION_CERTIFICATE_BYTES:
+        return jsonify({"error": f"Certificate is larger than {MAX_ATTESTATION_CERTIFICATE_BYTES} bytes."}), 422
 
     try:
         details = attestation_certificates.serialize_attestation_certificate(certificate_bytes)

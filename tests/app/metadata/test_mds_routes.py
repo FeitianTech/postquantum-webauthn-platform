@@ -19,6 +19,7 @@ from server.app.routes import assets
 from server.app.routes import mds as mds_routes
 from server.app.storage import github_mirror, session_metadata
 from server.app.webauthn.attestation import certificates as attestation_certificates
+from server.app.webauthn.attestation import constants as attestation_constants
 from tests.app.core.codec_examples import PLAIN_TEXT
 from tests.app.entry_app import entry_app
 from tests.app.metadata import mds_fixture
@@ -573,6 +574,22 @@ def test_the_certificate_route_answers_each_certificate_with_its_status(fake_dec
 
     assert response.status_code == status
     assert response.get_json() == answer
+
+
+def test_the_certificate_route_reads_a_certificate_at_the_size_limit_and_refuses_one_byte_more_unread(monkeypatch):
+    read = []
+    monkeypatch.setattr(attestation_certificates, "serialize_attestation_certificate", lambda data: read.append(len(data)))
+    limit = attestation_constants.MAX_ATTESTATION_CERTIFICATE_BYTES
+    client = entry_app().test_client()
+
+    at_limit, over = (
+        client.post("/api/mds/decode-certificate", json={"certificate": base64.b64encode(bytes(size)).decode("ascii")})
+        for size in (limit, limit + 1)
+    )
+
+    assert at_limit.status_code == 200
+    assert (over.status_code, over.get_json()) == (422, {"error": "Certificate is larger than 65536 bytes."})
+    assert read == [limit]
 
 
 @pytest.mark.parametrize(
