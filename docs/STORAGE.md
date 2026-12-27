@@ -101,7 +101,8 @@ past one raises `common.StorageQuotaExceeded` before anything is written, and
   file of its own; the info file beside it (its names and time, and what the explorer
   and Manage Metadata list of it, at most about 20 KB, `mds/listed_uploads.py`) is not
   counted. An upload whose entries would pass either is refused whole, before any file
-  is saved or queued for the credential log (`mds/uploads.refuse_past_quota`). One entry
+  is saved or queued for the credential log (`mds/uploads.refuse_past_quota`), and so is
+  one whose entries' shared `legalHeader`s would pass the bytes by themselves. One entry
   larger than 1 MiB once stored is refused alone, in the upload's errors, and not
   counted. The files of one upload hold at most 200,000 JSON values together
   (`request_limits.MAX_METADATA_UPLOAD_VALUES`, not a setting), counted before they are

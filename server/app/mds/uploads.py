@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import uuid
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -148,9 +149,16 @@ def refuse_past_quota(
 
     Raises ``StorageQuotaExceeded``: 409 past the count of entries, 413 past their
     bytes (each upload's own file; its info file beside it is not counted). An entry
-    ``stored_json`` refuses is not counted: it is refused when it is saved.
+    ``stored_json`` refuses is not counted, but for a legal header it shares: it is
+    refused when it is saved.
     """
 
+    # A file's legal header is in each of its entries: weighed before the first is written out with
+    # it. One that a single entry holds is weighed with that entry.
+    headers = Counter(header for raw_payload in raw_payloads if isinstance(header := raw_payload.get("legalHeader"), str))
+    header_bytes = sum(len(json.dumps(header)) * held for header, held in headers.items() if held > 1)
+    if header_bytes > quota.total_bytes:
+        raise _bytes_past(header_bytes, quota)
     sizes = []
     for raw_payload in raw_payloads:
         try:
@@ -164,8 +172,12 @@ def refuse_past_quota(
         counted = f"{len(sizes):,} metadata {'entry' if len(sizes) == 1 else 'entries'}"
         raise storage_common.StorageQuotaExceeded(409, _ENTRIES_PAST.format(entries=counted, count=f"{quota.count:,}"))
     if sum(stored) + sum(sizes) > quota.total_bytes:
-        size, limit = storage_common.describe_size(sum(sizes)), storage_common.describe_size(quota.total_bytes)
-        raise storage_common.StorageQuotaExceeded(413, _BYTES_PAST.format(size=size, limit=limit))
+        raise _bytes_past(sum(sizes), quota)
+
+
+def _bytes_past(size: int, quota: storage_common.Quota) -> storage_common.StorageQuotaExceeded:
+    size_text, limit = storage_common.describe_size(size), storage_common.describe_size(quota.total_bytes)
+    return storage_common.StorageQuotaExceeded(413, _BYTES_PAST.format(size=size_text, limit=limit))
 
 
 @dataclass(frozen=True)
