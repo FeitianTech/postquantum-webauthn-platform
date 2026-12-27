@@ -40,6 +40,9 @@ def make_json_safe(value: Any, *, string_keys: bool = False, writable_keys: bool
     A datetime becomes its UTC ISO 8601 text, to the second; a UUID its string.
     """
 
+    # Text first: most values are, and a registration's certificates can hold 100,000 names, walked several times.
+    if isinstance(value, str):
+        return value
     if isinstance(value, ByteBuffer):
         return encode_base64url(value.getvalue())
     if isinstance(value, (bytes, bytearray, memoryview)):
