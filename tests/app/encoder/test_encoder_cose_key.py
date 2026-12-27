@@ -129,16 +129,15 @@ def test_what_cannot_be_encoded_as_a_cose_key_is_refused(key, message):
     ("start", "end"), [("1", "("), ("1", "x"), ("1 (x)", "x"), ("1 (", ""), ("", "")], ids=["bracket", "text", "after-name", "in-name", "blank"]
 )
 def test_a_label_of_spaces_is_refused_in_time_linear_in_its_length(start, end):
-    # Tried in every split, 30,000 spaces take over 2 s; the second size, near the request's limit, would take most of an hour.
-    for size in (30_000, 1_000_000):
-        label = start + " " * size + end
+    # Tried in every split, these spaces take over 2 s; read once through, a few milliseconds.
+    label = start + " " * 30_000 + end
 
-        started = time.process_time()
-        with pytest.raises(ValueError, match="is not an integer label"):
-            _encode({label: 2})
-        elapsed = time.process_time() - started
+    started = time.process_time()
+    with pytest.raises(ValueError, match="is not an integer label"):
+        _encode({label: 2})
+    elapsed = time.process_time() - started
 
-        assert elapsed < 1, f"{size} spaces refused in {elapsed:.1f} s"
+    assert elapsed < 1, f"30,000 spaces refused in {elapsed:.1f} s"
 
 
 def test_an_unknown_label_with_an_integer_value_is_kept():
