@@ -29,6 +29,9 @@ __all__ = ["MdsEvaluation", "TrustPathEvaluation", "certificates_below", "evalua
 # FIDO's metadata lists at most 4 roots of one name. A visitor's upload can list thousands, and
 # the visitor also chooses the certificate each is tried on, at milliseconds a try.
 MAX_ROOTS_OF_ONE_NAME = 16
+# cryptography builds an object for each part of a name, and an upload can list roots with thousands.
+# The longest root FIDO's metadata lists is 5,554 bytes.
+MAX_ROOT_BYTES = 8 * 1024
 
 
 @dataclass
@@ -82,9 +85,9 @@ def _issued(root: bytes, certificate: bytes) -> bool:
 def _matching_root(roots: Sequence[bytes], trust_path: Sequence[bytes]) -> bytes | None:
     """The first certificate of the trust path that is listed, byte for byte, else the root that issued its last.
 
-    Of the roots with the issuer's name, the first ``MAX_ROOTS_OF_ONE_NAME`` are tried.
-    When none of them issued it, the first is kept, so that the chain is reported as
-    one that does not verify.
+    Of the roots of at most ``MAX_ROOT_BYTES`` that hold the issuer's name, the first
+    ``MAX_ROOTS_OF_ONE_NAME`` are tried. When none of them issued it, the first whose
+    subject it is is kept, so that the chain is reported as one that does not verify.
     """
 
     listed = set(roots)
@@ -96,8 +99,10 @@ def _matching_root(roots: Sequence[bytes], trust_path: Sequence[bytes]) -> bytes
     issuer = _issuer_name(trust_path)
     if issuer is None:
         return None
-    named = list(islice((root for root in roots if _is_named(root, issuer)), MAX_ROOTS_OF_ONE_NAME))
-    return next((root for root in named if _issued(root, trust_path[-1])), named[0] if named else None)
+    name = issuer.public_bytes()
+    holding = list(islice((root for root in roots if len(root) <= MAX_ROOT_BYTES and name in root), MAX_ROOTS_OF_ONE_NAME))
+    issued = next((root for root in holding if _issued(root, trust_path[-1])), None)
+    return issued or next((root for root in holding if _is_named(root, issuer)), None)
 
 
 def certificates_below(trust_path: Sequence[bytes], root: bytes | None) -> list[bytes]:

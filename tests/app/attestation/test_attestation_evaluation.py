@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
 
 import pytest
 from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 from fido2 import cbor
 from fido2.attestation import UnsupportedType
 from fido2.mds3 import MdsAttestationVerifier, MetadataBlobPayload
@@ -151,6 +153,67 @@ def test_roots_that_do_not_parse_are_passed_over():
 
     assert outcome.trust_path.chain_valid is True
     assert outcome.trust_path.ca_certificate == mds_record._root("mds-root")
+
+
+def test_a_root_that_holds_the_issuers_name_but_does_not_parse_is_no_root():
+    outcome = _evaluate("x5c-listed", _verifier_with(roots=[mds_record._root("mds-root") + b"more"]))
+
+    assert outcome.trust_path.errors == ["attestation_root_not_found"]
+
+
+def _root_of(size: int) -> bytes:
+    """The root that issued the attestation certificate, padded with an extension to exactly ``size`` bytes of DER."""
+
+    key, padding = material.ec_key("mds-root"), 0
+    for serial in itertools.count(0x100):  # another each time: the signature's length changes with what is signed
+        root = material.certificate(
+            key.public_key(), common_name="", subject=mds_record.ROOT_NAME, issuer=mds_record.ROOT_NAME, serial=serial,
+            signing_key=key, algorithm=hashes.SHA256(), ecdsa_deterministic=True,
+            extensions=[
+                (x509.BasicConstraints(ca=True, path_length=None), True),
+                (x509.UnrecognizedExtension(x509.ObjectIdentifier("1.3.6.1.4.1.99999.2"), bytes(padding)), False),
+            ],
+        )
+        if len(root) == size:
+            return root
+        padding += size - len(root)
+
+
+def test_a_root_longer_than_any_real_one_is_not_looked_at():
+    found = _evaluate("x5c-listed", _verifier_with(roots=[_root_of(8192)]))
+    passed_over = _evaluate("x5c-listed", _verifier_with(roots=[_root_of(8193)]))
+
+    assert found.trust_path.errors == []
+    assert passed_over.trust_path.errors == ["attestation_root_not_found"]
+
+
+def test_only_sixteen_roots_that_hold_the_issuers_name_are_tried(monkeypatch):
+    tried = []
+    issued = evaluation._issued
+    monkeypatch.setattr(evaluation, "_issued", lambda root, certificate: tried.append(root) or issued(root, certificate))
+    elsewhere = material.certificate(material.ec_key("elsewhere").public_key(), common_name="Elsewhere", serial=1)
+    same_name = [mds_record._root(f"same-name-{number}") for number in range(20)]
+
+    outcome = _evaluate("x5c-listed", _verifier_with(roots=[elsewhere] * 20 + same_name))
+
+    assert tried == same_name[:16]
+    assert outcome.trust_path.ca_certificate == same_name[0]
+    assert outcome.trust_path.errors == ["certificate_chain_invalid"]
+
+
+def test_no_name_is_read_of_a_root_that_issued_the_certificate_nor_of_one_that_does_not_hold_its_issuers(monkeypatch):
+    read = []
+    is_named = evaluation._is_named
+    monkeypatch.setattr(evaluation, "_is_named", lambda root, name: read.append(root) or is_named(root, name))
+    elsewhere = material.certificate(material.ec_key("elsewhere").public_key(), common_name="Elsewhere", serial=1)
+    another_key, root = mds_record._root("another-authority"), mds_record._root("mds-root")
+
+    found = _evaluate("x5c-listed", _verifier_with(roots=[elsewhere, another_key, root]))
+    assert (found.trust_path.ca_certificate, found.trust_path.errors, read) == (root, [], [])
+
+    not_found = _evaluate("x5c-listed", _verifier_with(roots=[elsewhere, another_key]))
+    assert (not_found.trust_path.ca_certificate, not_found.trust_path.errors) == (another_key, ["certificate_chain_invalid"])
+    assert read == [another_key]
 
 
 def test_a_compromised_attestation_key_gets_no_root():
