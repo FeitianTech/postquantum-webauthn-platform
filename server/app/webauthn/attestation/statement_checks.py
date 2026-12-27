@@ -24,6 +24,8 @@ from .constants import AAGUID_EXTENSION_OID, MAX_ATTESTATION_CHAIN_LENGTH
 # The longest RSA modulus OpenSSL verifies with. fido2 writes an RSA key's numbers in time
 # quadratic in their length: seconds for one that fills a certificate.
 MAX_RSA_MODULUS_BITS = 16384
+# A TPM statement's pubArea holds such a key's numbers too: with one of that length it takes about 2,100 bytes.
+MAX_TPM_PUBLIC_AREA_BYTES = 4096
 
 
 def format_name(fmt: Any) -> str:
@@ -73,6 +75,9 @@ def _check_cost(fmt: str, statement: Mapping[str, Any]) -> None:
         return
     if isinstance(key, rsa.RSAPublicKey) and key.key_size > MAX_RSA_MODULUS_BITS:
         raise InvalidData(f"The certificate's RSA key is longer than {MAX_RSA_MODULUS_BITS} bits")
+    public_area = statement.get("pubArea") if fmt == "tpm" else None
+    if isinstance(public_area, bytes) and len(public_area) > MAX_TPM_PUBLIC_AREA_BYTES:
+        raise InvalidData(f"pubArea is longer than {MAX_TPM_PUBLIC_AREA_BYTES} bytes")
 
 
 def _check_steps_fido2_omits(fmt: str, statement: Mapping[str, Any], auth_data: Any) -> None:

@@ -35,8 +35,8 @@ ISSUER = material.certificate(material.ca_key().public_key(), common_name="Issue
 
 
 def _tpm(*, aaguid_extension: bytes | None = None, ver: str | None = "2.0", certified: Any = None):
-    """A TPM statement (L3 8.3) for a P-256 credential, its AIK certificate with ``aaguid_extension`` when given,
-    and for ``certified`` instead of the key that signs when given."""
+    """A TPM statement (L3 8.3) for a P-256 or RSA credential, its AIK certificate with ``aaguid_extension`` when
+    given, and for ``certified`` instead of the key that signs when given."""
 
     def build(authenticator, auth_data, client_data_hash) -> tuple[str, dict[str, Any]]:
         extensions = [
@@ -49,10 +49,15 @@ def _tpm(*, aaguid_extension: bytes | None = None, ver: str | None = "2.0", cert
         key = material.rsa_key("subject-rsa")
         aik_key = certified or key.public_key()
         aik = material.certificate(aik_key, common_name="", subject=x509.Name([]), serial=1, extensions=extensions)
-        x, y = authenticator.cose_key[-2], authenticator.cose_key[-3]
-        # TPMT_PUBLIC: ECC, SHA-256, no policy; no symmetric cipher, scheme or KDF; P-256; the point.
-        pub_area = struct.pack(">HHLH4H", 0x23, 0x0B, 0x00040072, 0, 0x10, 0x10, 3, 0x10)
-        pub_area += b"".join(struct.pack(">H", len(part)) + part for part in (x, y))
+        if authenticator.cose_key[1] == 3:
+            # TPMT_PUBLIC: RSA, SHA-256, no policy; no symmetric cipher or scheme; the size, 65537; the modulus.
+            unique = [authenticator.cose_key[-1]]
+            pub_area = struct.pack(">HHLH3HL", 1, 0x0B, 0x00040072, 0, 0x10, 0x10, 2048, 0)
+        else:
+            # TPMT_PUBLIC: ECC, SHA-256, no policy; no symmetric cipher, scheme or KDF; P-256; the point.
+            unique = [authenticator.cose_key[-2], authenticator.cose_key[-3]]
+            pub_area = struct.pack(">HHLH4H", 0x23, 0x0B, 0x00040072, 0, 0x10, 0x10, 3, 0x10)
+        pub_area += b"".join(struct.pack(">H", len(part)) + part for part in unique)
         name = b"\x00\x0b" + hashlib.sha256(pub_area).digest()
         # TPMS_ATTEST: magic, TPM_ST_ATTEST_CERTIFY, no signer, extraData, clock, firmware, the name twice.
         cert_info = b"\xffTCG\x80\x17" + struct.pack(">HH", 0, 32) + hashlib.sha256(auth_data + client_data_hash).digest()
@@ -159,6 +164,12 @@ def _with_key(change: Callable[[Mapping[int, Any]], Mapping[int, Any]]) -> Authe
     return authenticator
 
 
+def _with_rsa_modulus(length: int) -> Authenticator:
+    """An authenticator whose credential key is RSA with a modulus of ``length`` bytes; a TPM's pubArea is 22 longer."""
+
+    return _with_key(lambda _: RS256({1: 3, 3: -257, -1: b"\xff" * length, -2: b"\x01\x00\x01"}))
+
+
 def _register_in_both_tabs(authenticator: Authenticator, attestation: Any) -> tuple[Any, dict[str, Any]]:
     """The Simple tab's answer, and the Advanced tab's attestation summary."""
 
@@ -206,6 +217,7 @@ OTHER_KEY = "The certificate's public key is not the credential's"
 NOT_A_LIST = "x5c is not a list that holds a certificate"
 TOO_LONG = "The certificate's RSA key is longer than 16384 bits"
 TOO_MANY = "x5c holds more than 10 certificates"
+LONG_AREA = "pubArea is longer than 4096 bytes"
 NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinates"
 
 
@@ -220,6 +232,7 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
         (None, _apple(material.rsa_key("subject-rsa").public_key()), OTHER_KEY),
         (_with_key(lambda _: RS256.from_cryptography_key(LONG_KEY)), _apple(LONG_KEY), TOO_LONG),
         (None, _tpm(certified=LONG_KEY), TOO_LONG),
+        (_with_rsa_modulus(4075), _tpm(), LONG_AREA),
         (None, _packed(LONG_KEY), TOO_LONG),
         (None, _packed(LONG_KEY, lambda certificate: {0: certificate}), TOO_LONG),
         (None, _safetynet(LONG_KEY, lambda certificate: {certificate: 0}), TOO_LONG),
@@ -241,7 +254,7 @@ NOT_A_U2F_KEY = "The credential's key is not a P-256 key with 32-byte coordinate
     ],
     ids=[
         "tpm-other-aaguid", "tpm-malformed-aaguid", "tpm-ver-1.2", "tpm-no-ver", "apple-other-key", "apple-rsa-key", "apple-long-rsa-key",
-        "tpm-long-rsa-key", "packed-long-rsa-key", "packed-long-rsa-key-x5c-a-map", "safetynet-long-rsa-key-x5c-an-object",
+        "tpm-long-rsa-key", "tpm-4097-byte-public-area", "packed-long-rsa-key", "packed-long-rsa-key-x5c-a-map", "safetynet-long-rsa-key-x5c-an-object",
         "safetynet-long-rsa-key-a-list-of-byte-values",
         "packed-11-certificates", "tpm-11-certificates", "apple-11-certificates", "u2f-11-certificates",
         "safetynet-11-certificates", "safetynet-11-the-first-unreadable", "safetynet-11-in-an-object",
@@ -279,6 +292,13 @@ def test_a_statement_with_no_signature_checked_is_refused_with_none_reported(
     assert (simple.status_code, simple.get_json()["attestationErrors"]) == (400, [finding])
     assert simple_storage == {}
     assert (summary["signatureValid"], summary["rootValid"], summary["errors"]) == (None, None, [finding])
+
+
+def test_a_tpm_statement_with_a_public_area_of_4096_bytes_is_verified_in_both_tabs(simple_storage, advanced_storage):
+    simple, summary = _register_in_both_tabs(_with_rsa_modulus(4074), _tpm())
+
+    assert simple.status_code == 200, simple.get_json()
+    assert summary["signatureValid"] is True
 
 
 def test_a_credential_id_may_be_1023_bytes_long_and_no_longer(simple_storage, advanced_storage):
