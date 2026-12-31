@@ -1,10 +1,10 @@
 """The verifier attestations are checked against: the verified snapshot's entries, a visitor's uploads first.
 
 fido2's ``MdsAttestationVerifier`` parses every entry of a payload into its
-dataclasses, about two seconds of CPU for the real snapshot, while a registration
-needs one entry. So the packaged entries are indexed from the verified payload's
-JSON (``PackagedEntries``) by the keys fido2's tables use, and an entry is parsed
-when it is first found. The rules are fido2's and the merge's they replace:
+dataclasses, 561 entries in the real snapshot, while a registration needs one. So
+the packaged entries are indexed from the verified payload's JSON
+(``PackagedEntries``) by the keys fido2's tables use, and an entry is parsed when it
+is first found. The rules are fido2's and the merge's they replace:
 
 - an entry is found by its own ``aaguid`` and ``attestationCertificateKeyIdentifiers``
   (not its statement's); a revoked entry is never found, but asked for apart by its
@@ -239,7 +239,7 @@ class IndexedVerifier(MdsAttestationVerifier):
 
     def _unindexed_identifiers(self, certificate_chain: Sequence[bytes]) -> dict[int, set[bytes]]:
         """Of each upload with more key identifiers than are kept, those of ``certificate_chain``'s
-        certificates, from its JSON: fido2 takes some 0.2 ms for each object of an entry."""
+        certificates, from its JSON: fido2 would read each object of an entry."""
 
         if not self._unindexed:
             return {}

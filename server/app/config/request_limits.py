@@ -52,9 +52,9 @@ The fixture's real statements hold 71 values on average and 159 at most, and the
 largest is under 10 KB stored: the whole MDS metadata (no. 312, 561 entries) holds
 about 51,000 values.
 
-Of those values the objects are what costs: fido2 works out a class's types again for
-each one it reads, 0.2 ms for a status report, so 200,000 values could hold a processor
-for 20 seconds. An entry holds at most ``MAX_METADATA_ENTRY_OBJECTS`` objects, 500 (0.1 s,
+Of those values the objects are what costs: fido2 makes a data class instance
+of each, some 0.03 ms for a status report, so 200,000 values could hold a processor for
+seconds. An entry holds at most ``MAX_METADATA_ENTRY_OBJECTS`` objects, 500 (read
 at its upload and at each registration that finds it), where the largest of FIDO's
 holds 25; and an upload's files at most ``MAX_METADATA_UPLOAD_OBJECTS`` together,
 15,000, where the whole MDS metadata holds 7,283, some 1,500 more each year. An entry or

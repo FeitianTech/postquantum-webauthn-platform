@@ -236,6 +236,8 @@ The Python commands here and in `docs/` run through `uv run`, or in the activate
 - Leaves the rest import: `encoding.py` (base64, base64url and hex, written and read strictly),
   `json_values.py` (`make_json_safe`, and `as_bytes`, the one reading of a value as bytes),
   `aaguid.py`, `env_flags.py`, `log_text.py`, `accept_encoding.py`.
+- `fido2_type_hints.py`: replaces `fido2.utils.get_type_hints` with one that keeps its answers,
+  imported by the package's `__init__` so that it holds for the updater too.
 - `visitor_session.py`: the visitor's namespace (docs/STORAGE.md). `challenge_registry.py`: each
   ceremony's challenge used once (the session is a client-side cookie, so popping it does not
   stop a replay). `csp_reports.py`, `startup.py` (the Cloud Run warm-up).
@@ -293,9 +295,10 @@ The Python commands here and in `docs/` run through `uv run`, or in the activate
   credential log on GitHub, on only with `GITHUB_TOKEN`; no request waits for it).
 - `decoder/`: the Codec's server side (docs/DECODER.md); it shows what was sent and never
   repairs it.
-- A package's `__init__.py` is a docstring (`webauthn`'s imports `cose_keys`, and `decoder/edn`
-  exports its two functions); the code lives in submodules named for what they do. Import the
-  module that defines a name, call it through that module, and patch it there.
+- A package's `__init__.py` is a docstring (`webauthn`'s imports `cose_keys`, `server/app`'s
+  `fido2_type_hints`, and `decoder/edn` exports its two functions); the code lives in submodules
+  named for what they do. Import the module that defines a name, call it through that module,
+  and patch it there.
 
 Data flow of a ceremony: the page collects the stored credentials; begin issues options and
 keeps state in the Flask session, and only there; the browser runs
