@@ -16,21 +16,9 @@ const PUBLIC_KEY_SPELLINGS = ['publicKeyHex', 'publicKeyHexLines', 'publicKeyBas
 // One certificate of the x5c chain as the view shows it: its number, its
 // sanitised details, its parser's error; null when nothing is known of it. A
 // certificate known only by its summary goes to `summariesOnly`.
-function chainEntry(index, info, sourceEntry, summariesOnly) {
-    const certificateEntry = info?.entry;
-
-    let parsedDetails = certificateEntry && typeof certificateEntry === 'object'
-        ? certificateEntry.parsedX5c
-        : null;
-
-    if ((!parsedDetails || typeof parsedDetails !== 'object') && sourceEntry) {
-        const normalised = normaliseCertificateEntryForModal(sourceEntry);
-        if (normalised && typeof normalised.parsedX5c === 'object') {
-            parsedDetails = normalised.parsedX5c;
-        }
-    }
-
-    if (!parsedDetails || typeof parsedDetails !== 'object') {
+function chainEntry(index, certificate, summariesOnly) {
+    const parsedDetails = normaliseCertificateEntryForModal(certificate)?.parsedX5c;
+    if (!parsedDetails) {
         return null;
     }
 
@@ -66,28 +54,21 @@ function chainEntry(index, info, sourceEntry, summariesOnly) {
     return entry;
 }
 
-// The attestation statement as the view shows it: its x5c chain made of what
-// the view knows of each certificate, the raw and formatting keys left out.
+// The attestation statement as the view shows it: each entry of its x5c from its
+// place in the decoder's answer, what is no certificate as sent, the raw and
+// formatting keys left out. A snapshot keeps no entry, and earlier versions'
+// answers held one alone: there the chain is the certificates the view knows.
 function sanitisedStatement(attStmt, shownCertificates, summariesOnly) {
     const attStmtClone = { ...attStmt };
-    const sourceArray = Array.isArray(attStmtClone.x5c) ? attStmtClone.x5c : [];
-    const maxLength = Math.max(sourceArray.length, shownCertificates.length);
+    const sent = Array.isArray(attStmtClone.x5c) ? attStmtClone.x5c : [];
+    const whole = !shownCertificates.length || (sent.length > 1 && sent.some(entry => entry?.parsedX5c));
+    const chain = (whole
+        ? sent.map((entry, index) => chainEntry(index, entry, summariesOnly) ?? entry)
+        : shownCertificates.map(({ entry }, index) => chainEntry(index, entry, summariesOnly))
+    ).filter(entry => entry !== null);
 
-    if (maxLength > 0) {
-        const sanitizedChain = [];
-
-        for (let index = 0; index < maxLength; index += 1) {
-            const entry = chainEntry(index, shownCertificates[index], sourceArray[index], summariesOnly);
-            if (entry) {
-                sanitizedChain.push(entry);
-            }
-        }
-
-        if (sanitizedChain.length) {
-            attStmtClone.x5c = sanitizedChain;
-        } else {
-            delete attStmtClone.x5c;
-        }
+    if (chain.length) {
+        attStmtClone.x5c = chain;
     } else {
         delete attStmtClone.x5c;
     }

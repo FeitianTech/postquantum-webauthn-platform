@@ -18,6 +18,7 @@ export async function keepRegistrationSnapshot({ credentialJson, relyingPartyInf
         credentialJson,
         relyingPartyInfo,
         ...registrationResultInput(credentialJson, relyingPartyInfo),
+        preferFallbackCertificates: true,
     }, { state: createRegistrationState(), decode: decodePayloadThroughApi });
 
     if (!storageId || !composed) {

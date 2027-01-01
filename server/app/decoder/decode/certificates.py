@@ -55,24 +55,20 @@ def convert_certificate_bytes(value: Any) -> dict[str, Any]:
 
     parsed = attestation_certificates.serialize_attestation_certificate(cert_bytes)
     if not isinstance(parsed, Mapping):
-        return {}
+        reason = "it holds no bytes"
+        parsed = {"error": f"Unable to parse attestation certificate: {reason}", "parseError": reason}
 
     parsed_copy = dict(parsed)
     parsed_copy["derBase64"] = parsed.get("derBase64") or encode_base64(cert_bytes)
-    parsed_copy.setdefault("pem", parsed.get("pem"))
     return convert_certificate_payload(parsed_copy, cert_bytes)
 
 
-def convert_certificate_chain(value: Any) -> list[dict[str, Any]]:
+def convert_certificate_chain(value: Any) -> list[Any]:
+    """Each entry of ``x5c`` in its place: a certificate as read, or why it would not read; anything else as sent."""
+
     if not isinstance(value, list):
         return []
-
-    certificates: list[dict[str, Any]] = []
-    for item in value:
-        cert_payload = convert_certificate_bytes(item)
-        if cert_payload:
-            certificates.append(cert_payload)
-    return certificates
+    return [convert_certificate_bytes(item) or values.make_hex_only(item) for item in value]
 
 
 def convert_attestation_statement(details: Any) -> dict[str, Any]:

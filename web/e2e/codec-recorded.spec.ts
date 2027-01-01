@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { type Difference, type ExpectedDifference, type ShownSection, compareShownText, describeDifferences, readShownText } from './recorded-words';
+import { type Difference, type ExpectedDifference, type ShownSection, compareShownText, describeDifferences, readShownText, tokens } from './recorded-words';
 import { recorded } from './recorded';
 
 // The text the Codec shows for inputs from tests/app/codec_corpus.py, against its
@@ -84,6 +84,26 @@ const EXPECTED: ExpectedDifference[] = [
   },
 ];
 
+// The recording shows one certificate of this chain of two; the Codec now shows both. The
+// second's DER in the input (hex), by the header it starts with, and its length in bytes.
+const SECOND_CERTIFICATE = { input: 'captured-attestation-object:tpm', header: '308205e8', length: 4 + 0x5e8 };
+
+/** The words the Codec shows for that certificate alone, as the difference they make to its chain. */
+async function secondCertificate(page: Page, input: string): Promise<ExpectedDifference> {
+  const start = input.indexOf(SECOND_CERTIFICATE.header);
+  const shown = await shownText(page, input.slice(start, start + 2 * SECOND_CERTIFICATE.length), false);
+  // Away from the page, so that the next answer read is not this one.
+  await page.goto('about:blank');
+  const words = shown.flatMap(({ heading, lines }) => [heading, ...lines].flatMap(tokens));
+  const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return {
+    only: 'shown',
+    section: 'Attestation object',
+    token: new RegExp(`^(?:${pattern})$`),
+    reason: "the chain's second certificate, which the recording left out",
+  };
+}
+
 async function shownText(page: Page, input: string, lenient: boolean) {
   await page.goto('/#codec');
   const decoding = page.locator('#codec-mode-panel-decode');
@@ -112,10 +132,11 @@ test.describe('the Codec reads as recorded', () => {
   for (const label of cases) {
     test(label, async ({ page }) => {
       const current = recorded<{ input: string; lenient: boolean; sections: ShownSection[] }>('codec', label);
+      const expected = label === SECOND_CERTIFICATE.input ? [...EXPECTED, await secondCertificate(page, current.input)] : EXPECTED;
       const shownSections = await shownText(page, current.input, current.lenient);
       expect(current.sections.length, 'the recording holds sections').toBeGreaterThan(1);
 
-      const differences = compareShownText(current.sections, shownSections, EXPECTED);
+      const differences = compareShownText(current.sections, shownSections, expected);
       found[label] = differences;
       expect(describeDifferences(differences.filter((difference) => !difference.reason))).toEqual([]);
     });

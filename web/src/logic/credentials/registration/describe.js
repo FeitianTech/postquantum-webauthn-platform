@@ -67,8 +67,9 @@ export function attestationObjectJson(attestationObject, attestationFormatRaw, c
 /**
  * "Attestation Information", or null when the registration has no attestation:
  * the attestation object's body (its JSON, or why there is none), a button per
- * certificate that parsed, "Authenticator Data" when there is some, and the
- * messages. Records in `state` which certificates the view lists.
+ * certificate that parsed (that did not, when none did), "Authenticator Data"
+ * when there is some, and the messages. Records in `state` which certificates
+ * the view lists.
  * @param {RegistrationState} state
  * @param {{
  *     attestationObjectValue?: string,
@@ -99,7 +100,8 @@ export function describeAttestationSection(state, {
     const certificatesAll = Array.isArray(state.attestationCertificates)
         ? state.attestationCertificates
         : [];
-    const { valid: certificateInfos } = partitionCertificateEntries(certificatesAll);
+    const { valid, failures } = partitionCertificateEntries(certificatesAll);
+    const certificateInfos = valid.length ? valid : failures;
     const attestationHasCertificates = certificateInfos.length > 0;
 
     state.visibleAttestationCertificateIndices = certificateInfos.map(info => info.index);
@@ -191,7 +193,7 @@ export function describeClientData(credentialJson, fallbackClientData) {
 
 /**
  * A listed certificate's own view (numbered from 0 in the list's order): its
- * title, its text, the parser's error when there is no text, or neither; and its
+ * title, its text, the parser's error, or a placeholder for neither; and its
  * decoded details. Null when the view lists no such certificate.
  * @param {RegistrationState} state
  * @param {number} index
@@ -213,7 +215,7 @@ export function describeAttestationCertificate(state, index) {
         title: certificateTitle(index, visibleCertificates.length),
         details: parsed,
         text,
-        error: text ? '' : error,
+        error,
         placeholder: text || error ? '' : REGISTRATION_TEXT.noCertificateDetails,
     };
 }

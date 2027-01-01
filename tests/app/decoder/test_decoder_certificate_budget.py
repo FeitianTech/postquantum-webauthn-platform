@@ -59,10 +59,7 @@ def _ctap(chain: list[bytes]) -> str:
 
 
 def _attestation_object(chain: list[bytes]) -> str:
-    """An attestation object whose chain is text: the answer leaves out most entries sent as bytes."""
-
-    entries = [base64.b64encode(der).decode() for der in chain]
-    return ceremony_helpers.b64u(cbor2.dumps({"fmt": "packed", "attStmt": {"x5c": entries}, "authData": AUTH_DATA}))
+    return ceremony_helpers.b64u(cbor2.dumps({"fmt": "packed", "attStmt": {"x5c": chain}, "authData": AUTH_DATA}))
 
 
 def _pem(chain: list[bytes]) -> str:
@@ -105,6 +102,16 @@ def test_certificates_past_the_count_are_shown_by_their_bytes_however_the_input_
     assert {view["derBase64"] for view in shown} == {base64.b64encode(of_a_hundred).decode()}
     assert {view["parseError"] for view in shown[whole:]} == {PAST_THE_COUNT}
     assert {view["error"] for view in shown[whole:]} == {f"Unable to parse attestation certificate: {PAST_THE_COUNT}"}
+
+
+@pytest.mark.parametrize("held", [_ctap, _attestation_object])
+def test_a_certificate_past_the_count_has_no_empty_pem(held, of_a_hundred):
+    data = decode_payload_text(held([of_a_hundred] * 30))["data"]
+    statement = data["ctapDecoded"]["makeCredentialResponse"]["3 (attStmt)"] if held is _ctap else data["attestationObject"]["attStmt"]
+
+    assert len(statement["x5c"]) == 30
+    assert set(statement["x5c"][-1]) == {"raw", "parsedX5c"}
+    assert set(statement["x5c"][-1]["parsedX5c"]) == {"error", "parseError", "derBase64"}
 
 
 def test_the_certificate_that_reaches_the_count_is_written_out_and_the_next_is_not(of_a_hundred, bare):

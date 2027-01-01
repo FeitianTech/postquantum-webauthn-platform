@@ -181,8 +181,8 @@ export function RegistrationLevel({
 
 /**
  * An attestation certificate's level, in the MDS certificate page's
- * language: its subject and issuer, its summary, then the certificate's text,
- * or why there is none.
+ * language: its subject and issuer, its summary, why it could not be read, and
+ * the certificate's text.
  */
 export function CertificateLevel({
   view,
@@ -216,15 +216,13 @@ export function CertificateLevel({
           <DecodeInCodec part="certificate" payload={payload} onLeave={(button) => codec.onLeave('certificate', button)} />
         </div>
       ) : null}
+      {view.error ? <Failure text={view.error} /> : null}
       {view.text ? (
         <DetailSection id={`${idBase}-text`} title="Decoded Output">
           <CodeBlock value={view.text} label="certificate text" />
         </DetailSection>
-      ) : view.error ? (
-        <Failure text={view.error} />
-      ) : (
-        <Placeholder text={view.placeholder} />
-      )}
+      ) : null}
+      {view.placeholder ? <Placeholder text={view.placeholder} /> : null}
     </div>
   );
 }

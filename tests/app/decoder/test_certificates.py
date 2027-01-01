@@ -22,7 +22,7 @@ def test_certificate_bytes_are_shown_as_hex_pem_and_parsed_fields():
     assert "summary" not in converted["parsedX5c"]
 
 
-@pytest.mark.parametrize("value", [b"", "%%", "A", 123])
+@pytest.mark.parametrize("value", ["%%", "A", 123])
 def test_what_is_no_certificate_shows_nothing(value):
     assert decode_certificates.convert_certificate_bytes(value) == {}
 
@@ -39,10 +39,23 @@ def test_a_certificate_the_views_already_read_is_shown_from_its_fields():
     assert decode_certificates.convert_certificate_payload("not-a-map") == {}
 
 
-def test_a_chain_shows_each_certificate_it_holds_and_skips_what_is_none():
-    chain = decode_certificates.convert_certificate_chain([CERTIFICATE, {"derBase64": "AQI="}, "%%"])
+def test_a_certificate_of_no_bytes_says_so():
+    assert decode_certificates.convert_certificate_bytes(b"") == {
+        "raw": "",
+        "parsedX5c": {
+            "error": "Unable to parse attestation certificate: it holds no bytes",
+            "parseError": "it holds no bytes",
+            "derBase64": "",
+        },
+    }
 
-    assert [entry["raw"] for entry in chain] == [CERTIFICATE.hex(), "0102"]
+
+def test_a_chain_shows_each_entry_in_its_place_what_is_no_certificate_as_sent():
+    chain = decode_certificates.convert_certificate_chain([b"\x30\x00", "%%", 7, CERTIFICATE, {"derBase64": "AQI="}, None, [b"\x01"]])
+
+    assert chain[1:3] + chain[5:] == ["%%", 7, None, ["01"]]
+    assert [chain[place]["raw"] for place in (0, 3, 4)] == ["3000", CERTIFICATE.hex(), "0102"]
+    assert "parseError" in chain[0]["parsedX5c"]
     assert decode_certificates.convert_certificate_chain("not-a-list") == []
 
 

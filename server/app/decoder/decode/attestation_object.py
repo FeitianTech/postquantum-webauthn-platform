@@ -45,9 +45,13 @@ def read(data: bytes) -> tuple[dict[str, Any], dict[str, Any], int]:
         start = member["end"] - member["length"] if member and not member.get("indefinite") else 0
         path = member["path"] if member else "$"
         raise type(exc)(exc.reason, start + exc.offset, path + exc.path[1:]) from exc
+    shown_statement = make_json_safe(att_stmt)
+    if isinstance(att_stmt, Mapping) and "x5c" in att_stmt:
+        # Certificates are read from their bytes: as base64url text, most would not read as the base64 a text entry is.
+        shown_statement["x5c"] = att_stmt["x5c"]
     details: dict[str, Any] = {
         "attestationFormat": fmt,
-        "attestationStatement": make_json_safe(att_stmt),
+        "attestationStatement": shown_statement,
         "authenticatorData": authenticator_data,
         "cbor": make_json_safe(value),
     }

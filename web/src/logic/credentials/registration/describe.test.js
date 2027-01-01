@@ -93,6 +93,16 @@ describe('describeAttestationSection', () => {
     expect(state.visibleAttestationCertificateIndices).toEqual([1]);
   });
 
+  it('lists the certificates that did not parse when none did, rather than saying there are none', () => {
+    const state = createRegistrationState();
+    state.attestationObject = attestationDecodeAnswer('packedX5c').data.attestationObject;
+    state.attestationCertificates = [{ parsedX5c: { error: 'Unable to parse attestation certificate: x', parseError: 'x' } }];
+    const section = describeAttestationSection(state, { attestationFormatRaw: 'packed' });
+    expect(section.certificates).toEqual([{ index: 0, title: 'Attestation Certificate' }]);
+    expect(section.certificateMessage).toBe('');
+    expect(state.visibleAttestationCertificateIndices).toEqual([0]);
+  });
+
   it('shows the section for certificates alone, with no attestation object to show', () => {
     const state = createRegistrationState();
     state.attestationCertificates = [{ parsedX5c: parsedCertificate() }, { parsedX5c: parsedCertificate() }];
@@ -240,6 +250,13 @@ describe('describeAttestationCertificate', () => {
   it('gives the parser\'s error when the certificate has no text', () => {
     const view = describeAttestationCertificate(stateWith([{ parsedX5c: { error: ' Unsupported certificate. ' } }]), 0);
     expect(view).toMatchObject({ text: '', error: 'Unsupported certificate.', placeholder: '' });
+  });
+
+  it('gives the parser\'s error beside the text of what it could read', () => {
+    const fingerprints = { sha256: 'ab' };
+    const view = describeAttestationCertificate(stateWith([{ parsedX5c: { error: 'Unable to parse.', parseError: 'x', fingerprints } }]), 0);
+    expect(view).toMatchObject({ error: 'Unable to parse.', placeholder: '' });
+    expect(view.text).toContain('SHA256:');
   });
 
   it('says there are no details when the certificate has neither text nor an error', () => {

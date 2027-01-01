@@ -101,6 +101,39 @@ describe('sanitiseAttestationObjectForDisplay', () => {
     }]);
   });
 
+  describe('with a chain the answer holds whole', () => {
+    const entry = (name) => ({ raw: name, parsedX5c: { subject: name } });
+    const unread = { raw: '3082', parsedX5c: { parseError: 'x', error: 'Unable to parse the certificate.' } };
+    /** What each place shows, the page keeping `kept`: its number and subject, its error, or the entry itself. */
+    const places = (x5c, kept) => sanitiseAttestationObjectForDisplay({ fmt: 'packed', attStmt: { x5c } }, 'packed', kept).attStmt.x5c
+      .map((shown) => (shown.certificateIndex ? [shown.certificateIndex, shown.details?.subject ?? shown.error] : shown));
+    const [A, B, C] = ['A', 'B', 'C'].map(entry);
+
+    it('shows a repeated certificate at each of its places', () => {
+      expect(places([A, A, B], [A, B])).toEqual([[1, 'A'], [2, 'A'], [3, 'B']]);
+      expect(places([A, B, A, C], [A, B, C])).toEqual([[1, 'A'], [2, 'B'], [3, 'A'], [4, 'C']]);
+    });
+
+    it('shows one that failed to parse, and what is no certificate, where it was sent', () => {
+      expect(places([A, unread, 7, B], [A, unread, B])).toEqual([[1, 'A'], [2, 'Unable to parse the certificate.'], 7, [4, 'B']]);
+      expect(places([7, 'text'], [])).toEqual([7, 'text']);
+    });
+
+    it('shows every certificate of a chain the relying party read ten of', () => {
+      const names = Array.from({ length: 12 }, (_, index) => `C${index + 1}`);
+      const kept = [...names.slice(0, 10).map(entry), { parsedX5c: { error: 'Chain is longer than 10 certificates; the rest were not read.' } }];
+      expect(places(names.map(entry), kept)).toEqual(names.map((name, index) => [index + 1, name]));
+    });
+
+    it('shows the certificates the view keeps when the answer is an earlier version\'s, of one, or a snapshot\'s, of none', () => {
+      const kept = [[1, 'A'], [2, 'B'], [3, 'C']];
+      expect(places([A], [A, B, C])).toEqual(kept);
+      expect(places([null], [A, B, C])).toEqual(kept);
+      expect(places([A], [A, unread, C])).toEqual([[1, 'A'], [2, 'C']]);
+      expect(places([null, null, null], [A, B])).toEqual([[1, 'A'], [2, 'B']]);
+    });
+  });
+
   it('leaves out a certificate with nothing to show, and the x5c left empty', () => {
     const certificates = [{ parsedX5c: { raw: '3082', summary: ' ' } }, { pem: '-----BEGIN CERTIFICATE-----' }];
     const shown = sanitiseAttestationObjectForDisplay({ fmt: 'packed', attStmt: { alg: -7, x5c: ['MIIB', 'MIIC'] } }, 'packed', certificates);

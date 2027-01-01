@@ -66,7 +66,8 @@ export function readShownText(region: Locator, headingSelector: string): Promise
 
 const EDGE = /^[\s:,·—•]+|[\s:,·—•]+$/g;
 
-function tokens(line: string) {
+/** The words of a line, as the comparison counts them. */
+export function tokens(line: string) {
   return line
     .normalize('NFC')
     .split(/\s+/)

@@ -266,6 +266,20 @@ describe('a saved credential\'s details, what some records hold', () => {
 });
 
 describe('a saved credential\'s details, the registration', () => {
+  it('list a certificate that could not be read, and open it with why and what its bytes tell', async () => {
+    const error = 'Unable to parse attestation certificate: error parsing asn1 value';
+    const unread = { error, parseError: 'error parsing asn1 value', derBase64: 'MAEA', fingerprints: { sha256: 'ab' } };
+    renderShell([{ ...X5C, properties: { ...(X5C.properties as object), attestationCertificates: [unread] } }]);
+    await openDetail('x5c@example.com');
+    await toRegistration();
+
+    const attestation = section('Attestation Information');
+    expect(attestation).not.toHaveTextContent('No attestation certificates available.');
+    await userEvent.click(within(attestation).getByRole('button', { name: 'Attestation Certificate' }));
+    expect(within(shownLevel()).getByRole('alert')).toHaveTextContent(error);
+    expect(section('Decoded Output').querySelector('pre')).toHaveTextContent('SHA256:');
+  });
+
   it('give the browser\'s response, its client data and what the server kept, each as a block with copy', async () => {
     renderShell([ES256]);
     await openDetail();

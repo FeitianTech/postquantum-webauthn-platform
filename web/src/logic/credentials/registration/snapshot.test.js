@@ -60,6 +60,17 @@ function savedPayload() {
 }
 
 describe('keepRegistrationSnapshot', () => {
+  it('keeps the certificates the relying party names alone, beside an answer that holds the whole chain', async () => {
+    const named = [{ derBase64: 'AQ==' }, { error: 'Chain is longer than 10 certificates; the rest were not read.' }];
+    const x5c = ['01', '02', '03'].map((raw) => ({ raw, parsedX5c: { subject: raw } }));
+    vi.mocked(decodePayloadThroughApi).mockResolvedValue({ data: { attestationObject: { fmt: 'packed', attStmt: { x5c } } } });
+    const { composed } = await keepRegistrationSnapshot({
+      credentialJson: credentialJsonOf(EVERYTHING),
+      relyingPartyInfo: { attestationCertificates: named },
+    });
+    expect(composed.stateSnapshot.attestationCertificates.map(({ parsedX5c }) => parsedX5c)).toEqual(named);
+  });
+
   it('composes the registration from the credential, the relying party and what the result reads from them', async () => {
     const input = await resultOf(EVERYTHING);
     const kept = await keepRegistrationSnapshot(input);
