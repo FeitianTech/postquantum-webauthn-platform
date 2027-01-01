@@ -4,7 +4,7 @@ fido2 2.2.1 makes a member it declares as bytes of any value that is not text by
 it in the type: a JSON number N becomes N zero bytes. Every ceremony complete refuses such
 a response with a 400 and one sentence, before the ceremony's state is read (the Advanced
 registration, which consumes its state first by design, after it), and traced memory stays
-far below the number (at 074e395a these cost 48 to 175 MiB each).
+far below the number (at 074e395a these cost one to nearly four times the number each).
 """
 from __future__ import annotations
 
@@ -31,9 +31,10 @@ from .ceremony_helpers import (
     unb64u,
 )
 
-# Tens of millions: enough to see fido2's allocation, never enough to hurt the machine running the tests.
-NUMBER = 50_000_000
-MIB = 1024 * 1024
+# Enough to see fido2's allocation, never enough to hurt the machine running the tests.
+NUMBER = 200_000_000
+# Far below the number, and above the 5 to 10 MiB coverage may allocate meanwhile.
+PEAK_LIMIT = 16 * 1024 * 1024
 
 
 def _traced(post: Callable[[], Any]) -> tuple[Any, int]:
@@ -148,7 +149,7 @@ def test_a_complete_refuses_a_number_where_bytes_belong_before_allocating_it(
 
     assert response.status_code == 400
     assert response.get_json()["error"] == sentence
-    assert peak < 4 * MIB
+    assert peak < PEAK_LIMIT
 
 
 NESTED = {
