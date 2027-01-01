@@ -170,9 +170,9 @@ describe('the app shell', () => {
     renderApp();
     const footer = screen.getByRole('contentinfo');
 
-    expect(footer).toHaveTextContent('© 2026 Feitian Technologies Co., Ltd. All rights reserved.');
-    expect(footer.textContent).toBe(
-      '© 2026 Feitian Technologies Co., Ltd. All rights reserved.' +
+    // Any year: tools/update_footer_year.py moves it every January.
+    expect(footer.textContent?.replace(/^© \d{4} /, '© YEAR ')).toBe(
+      '© YEAR Feitian Technologies Co., Ltd. All rights reserved.' +
         'This is an independent testing platform and is not affiliated with or endorsed by the FIDO Alliance, W3C, or Open Quantum Safe.',
     );
     expect(within(footer).getByText('not affiliated with or endorsed by').tagName).toBe('STRONG');
