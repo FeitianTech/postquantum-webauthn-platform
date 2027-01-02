@@ -1,7 +1,7 @@
 """gunicorn.conf.py's worker: a client that stalls gives its thread back.
 
 The conf builds on two things gunicorn does not document: its worker hands each connection to
-``ThreadWorker.handle``, and reads the client through ``conn.sock``. Real gunicorn runs here, so a
+``ThreadWorker.handle``, and reads and answers the client through ``conn.sock``. Real gunicorn runs here, so a
 version that no longer does either fails these tests.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,8 +43,16 @@ def post_worker_init(worker):
 
 # Reads the body of a POST, and of nothing else; a client that left is a 400, as Werkzeug makes it.
 _APP = """
+import os
+
+
 def app(environ, start_response):
     status, body = "200 OK", b""
+    if environ["PATH_INFO"] == "/file":
+        start_response(status, [("Content-Length", str(os.path.getsize("large")))])
+        return environ["wsgi.file_wrapper"](open("large", "rb"))
+    if environ["PATH_INFO"] == "/large":
+        body = bytes(8_000_000)
     if environ["REQUEST_METHOD"] == "POST":
         try:
             body = environ["wsgi.input"].read()
@@ -74,6 +82,7 @@ def gunicorn_socket():
     directory = Path(tempfile.mkdtemp(prefix="gunicorn-", dir="/tmp" if os.path.isdir("/tmp") else None))
     (directory / "conf.py").write_text(_SHORT_CONF)
     (directory / "stall_app.py").write_text(_APP)
+    (directory / "large").write_bytes(bytes(8_000_000))
     path = str(directory / "g.sock")
     process = subprocess.Popen(
         [sys.executable, "-m", "gunicorn", "-c", "conf.py", "--bind", f"unix:{path}", "stall_app:app"],
@@ -103,6 +112,8 @@ def gunicorn_socket():
         pytest.param(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", b"1\r\nx\r\n", id="endless chunks"),
         pytest.param(b"GET / HTTP/1.1\r\nX-Endless: ", b"x", id="endless headers"),
         pytest.param(b"GET / HTTP/1.1\r\nContent-Length: 100000\r\n\r\n", b"x", id="a body the app leaves unread"),
+        pytest.param(b"GET /large HTTP/1.1\r\n\r\n", b"", id="an answer never read"),
+        pytest.param(b"GET /file HTTP/1.1\r\n\r\n", b"", id="a file never read"),
     ],
 )
 def test_clients_that_stall_on_every_thread_do_not_keep_others_out(gunicorn_socket, request_start, trickle):
@@ -204,6 +215,37 @@ def _reads(conf, sizes, seconds_each):
         client.sendall(b"x" * size)
         assert len(patient.recv(8192)) == size
     return patient, client
+
+
+def test_a_reader_that_pauses_gets_its_answer_whole():
+    conf = _load_conf()
+    conf.STALL_SECONDS = 2
+    answer = bytes(range(256)) * 20_000
+    server, client = socket.socketpair()
+    patient = conf.PatientSocket(server.family, server.type, server.proto, fileno=server.detach())
+    with ThreadPoolExecutor(1) as pool, client:
+        writing = pool.submit(patient.sendall, answer)
+        writing.add_done_callback(lambda _: patient.close())
+        pieces = []
+        for _ in range(6):  # Longer in all than the patience, each pause well within it.
+            time.sleep(0.5)
+            pieces.append(client.recv(256 * 1024))
+        pieces.extend(iter(lambda: client.recv(256 * 1024), b""))
+        assert writing.result() is None
+    assert b"".join(pieces) == answer
+
+
+def test_an_interim_answer_nobody_reads_ends_too():
+    conf = _load_conf()
+    conf.STALL_SECONDS = 0.05
+    server, client = socket.socketpair()
+    with client, conf.PatientSocket(server.family, server.type, server.proto, fileno=server.detach()) as patient:
+        patient.settimeout(30)
+        with pytest.raises(ConnectionResetError):
+            while True:  # gunicorn sends "100 Continue" with send.
+                patient.send(b"HTTP/1.1 100 Continue\r\n\r\n")
+        assert patient.stalled
+        assert patient.gettimeout() == 30  # What gunicorn does next with the socket waits as it did.
 
 
 def test_a_steady_client_is_never_cut_off():

@@ -15,11 +15,12 @@ bind = f"0.0.0.0:{os.environ.get('PORT', '8080')}"
 workers = 1
 threads = int(os.environ.get("GUNICORN_THREADS", "16"))
 
-# A client that stalls holds the thread that reads from it, and gunicorn waits for one
+# A client that stalls holds the thread that serves it, and gunicorn waits for one
 # without end. Here each request waits this long for its client, its headers, its body
 # and the closing together, and a second more for every 16 KiB that arrived: a client
 # as fast as that is never cut off, and one that stops is let go within this time. An
-# answer taken slowly, or not at all, still waits until Cloud Run ends the request.
+# answer ends once its connection takes none of it for as long, which a very slow reader
+# of a large answer can meet: a client whose buffer is full takes nothing for a while.
 STALL_SECONDS = 20
 STEADY_BYTES_PER_SECOND = 16 * 1024
 
@@ -35,7 +36,7 @@ control_socket_disable = True
 
 
 class PatientSocket(socket.socket):
-    """A client's socket that waits to read from it only as long as its patience lasts."""
+    """A client's socket that waits for it only as long as its patience lasts."""
 
     stalled = False
 
@@ -50,10 +51,45 @@ class PatientSocket(socket.socket):
         left = self.patience - (time.monotonic() - started) + len(data) / STEADY_BYTES_PER_SECOND
         self.patience = min(max(left, 0), STALL_SECONDS)
         if not arrived:
-            # What gunicorn and the app already take quietly, as a client that left.
-            self.stalled = True
-            raise ConnectionResetError(errno.ECONNRESET, "The client stalled")
+            raise self._gone()
         return data
+
+    def sendall(self, data, flags=0):
+        # Whatever the connection takes starts the time again. It is tried each second as well
+        # as when poll says so: Linux calls a socket writable once a third of its buffer is
+        # free, which can take a slow reader of a large answer 40 s.
+        data = memoryview(data)
+        timeout = self.gettimeout()
+        self.setblocking(False)
+        progress = time.monotonic()
+        try:
+            while data:
+                try:
+                    data = data[super().send(data, flags):]
+                    progress = time.monotonic()
+                except BlockingIOError:
+                    if time.monotonic() - progress > STALL_SECONDS:
+                        raise self._gone() from None
+                    writable = select.poll()
+                    writable.register(self, select.POLLOUT)
+                    writable.poll(1000)
+        finally:
+            self.settimeout(timeout)
+
+    def send(self, data, flags=0):
+        self.sendall(data, flags)
+        return len(data)
+
+    def sendfile(self, file, offset=0, count=None):
+        file.seek(offset)
+        while count and (data := file.read(min(count, 256 * 1024))):
+            self.sendall(data)
+            count -= len(data)
+
+    def _gone(self):
+        # What gunicorn and the app already take quietly, as a client that left.
+        self.stalled = True
+        return ConnectionResetError(errno.ECONNRESET, "The client stalled")
 
 
 class PatientWorker(ThreadWorker):
@@ -66,8 +102,8 @@ class PatientWorker(ThreadWorker):
         conn.sock.patience = STALL_SECONDS
         outcome = super().handle(conn)
         if conn.sock.stalled:
-            # What comes after half a request is not another one, though gunicorn may keep
-            # the connection: a chunked body that failed once reads as ended.
+            # What comes after half a request or answer is not another one, though gunicorn may
+            # keep the connection: a chunked body that failed once reads as ended.
             outcome = False
         if not outcome:
             # gunicorn closes a connection on its one main loop, waiting up to 2 s for the
