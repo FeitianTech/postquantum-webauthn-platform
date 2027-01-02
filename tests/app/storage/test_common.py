@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 
@@ -122,6 +123,27 @@ def test_one_call_gets_its_turn_beside_many_whose_results_nobody_takes():
         next(many)
         with storage_common.calls_in_order(lambda item: item, ["one"]) as one:
             assert list(one) == ["one"]
+
+
+def test_requests_that_ask_at_once_share_how_many_calls_are_handed_over():
+    handed_over = [0] * 6
+
+    def _items(request):
+        while True:
+            handed_over[request] += 1
+            yield request
+
+    with contextlib.ExitStack() as requests:
+        results = [requests.enter_context(storage_common.calls_in_order(lambda item: item, _items(request))) for request in range(6)]
+        for _ in range(5):
+            assert [next(result) for result in results] == list(range(6))
+        # Each holds two at most, the one taken among them, so a seventh's first call waits for few.
+        assert handed_over == [6] * 6
+
+    with storage_common.calls_in_order(lambda item: item, _items(0)) as alone:
+        handed_over[0] = 0
+        next(alone)
+        assert handed_over[0] >= 2 * storage_common.CALLS_AT_A_TIME
 
 
 def test_calls_given_up_are_over_once_those_begun_have_ended(monkeypatch):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import typing
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -10,6 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 from fido2.mds3 import MetadataBlobPayloadEntry
+from hypothesis import given
+from hypothesis import strategies as st
 
 from server.app.mds import entries as mds_entries
 from tests.app.metadata.upload_entries import _entry_payload
@@ -344,6 +347,24 @@ def test_entry_aaguids_are_normalized_and_read_from_a_statement():
 def test_json_clone_copies_values_and_refuses_non_json_values(metadata_state, monkeypatch):
     assert mds_entries._clone_json_value({'a': [1, 2]}) == {'a': [1, 2]}
     assert mds_entries._clone_json_value(object()) is None
+
+
+@given(st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False, allow_infinity=False) | st.text(),
+    lambda values: st.lists(values) | st.dictionaries(st.text(), values),
+))
+def test_an_entrys_length_once_written_out_is_what_the_writer_gives(value):
+    assert mds_entries.indented_length(value) == len(json.dumps(value, indent=2, sort_keys=True))
+
+
+def test_the_memory_an_entry_holds_counts_wide_texts_as_they_are_kept_and_shared_ones_each_time():
+    plain, wide = "a" * 100_000, "\U0001F600" + "a" * 100_000
+
+    def held(value):
+        return round(mds_entries.memory_held(value) / 100_000)
+
+    assert [held(value) for value in (plain, {"key": plain}, {plain: None}, [[plain]], wide, [wide, {"key": wide}])] == [1, 1, 1, 1, 4, 8]
+    assert mds_entries.memory_held([0] * 1_000) >= 1_000 * 28
 
 
 def test_build_metadata_entry_components_and_expand_payloads(metadata_state):

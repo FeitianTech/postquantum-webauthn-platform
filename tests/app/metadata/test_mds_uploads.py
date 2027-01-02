@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 
 import pytest
 
@@ -73,10 +74,11 @@ def test_an_upload_whose_info_cannot_be_written_is_still_saved(storage, in_reque
 
     monkeypatch.setattr(session_metadata, "write_file", _payload_only)
 
-    saved = save_upload(STATEMENT, original_filename="demo.json")
+    upload = mds_uploads.prepare_upload(STATEMENT, uploaded_at=datetime.now(timezone.utc), original_filename="demo.json")
+    mds_uploads.store_upload(SESSION, upload)
 
-    assert saved.original_filename == "demo.json"
-    assert [item.filename for item in saved_uploads(visitor_session.current_id())] == [saved.filename]
+    assert upload.item["source"]["originalFilename"] == "demo.json"
+    assert [item.filename for item in saved_uploads(SESSION)] == [upload.filename]
 
 
 @pytest.mark.parametrize("info", [None, "[]", "{not json"])
@@ -383,7 +385,7 @@ def test_entries_past_the_namespaces_bytes_are_refused_with_a_413(storage):
     )
 
 
-def test_legal_headers_past_the_namespaces_bytes_in_their_entries_are_refused_before_one_is_written_out(storage, monkeypatch):
+def test_legal_headers_past_the_namespaces_bytes_in_their_entries_are_refused_before_one_is_measured(storage, monkeypatch):
     # As JSON writes them, 602 bytes in each of four entries and 902 in each of two: 4,212, past the
     # 4,096 only together.
     payloads = [
@@ -391,20 +393,20 @@ def test_legal_headers_past_the_namespaces_bytes_in_their_entries_are_refused_be
         for header, count in (("\u540d" * 100, 4), ("\u00e9" * 150, 2))
         for entry in mds_entries.expand_metadata_entry_payloads({"legalHeader": header, "entries": [{}] * count})
     ]
-    written, stored_json = [], mds_uploads.stored_json
-    monkeypatch.setattr(mds_uploads, "stored_json", lambda entry, *limit: written.append(entry) or stored_json(entry, *limit))
+    measured, stored_length = [], mds_uploads._stored_length
+    monkeypatch.setattr(mds_uploads, "_stored_length", lambda entry, limit: measured.append(entry) or stored_length(entry, limit))
 
     with pytest.raises(storage_common.StorageQuotaExceeded) as refused:
         mds_uploads.refuse_past_quota(SESSION, payloads, QUOTA, ENTRY_LIMIT)
 
-    assert (refused.value.status, written) == (413, [])
+    assert (refused.value.status, measured) == (413, [])
     assert refused.value.sentence.startswith("Nothing was saved: these 4,212 bytes of metadata would take")
 
     # One entry fewer, and the headers fit: the entries are weighed, and are too many.
     with pytest.raises(storage_common.StorageQuotaExceeded) as refused:
         mds_uploads.refuse_past_quota(SESSION, payloads[1:], QUOTA, ENTRY_LIMIT)
 
-    assert (refused.value.status, written) == (409, payloads[1:])
+    assert (refused.value.status, measured) == (409, payloads[1:])
 
 
 def test_an_entry_json_cannot_hold_is_not_counted_and_none_is_no_upload(storage):
@@ -425,6 +427,19 @@ def test_an_entry_stored_in_more_than_its_limit_is_refused_and_not_counted(stora
             mds_uploads.stored_json(STATEMENT, limit)
         assert str(refused.value) == sentence.format(f"{limit:,} bytes")
     mds_uploads.refuse_past_quota(SESSION, [STATEMENT], storage_common.Quota(count=0, total_bytes=0), 16)
+
+
+def test_an_entry_past_its_limit_once_stored_is_refused_without_being_written_out(monkeypatch):
+    nested = [None] * 1_000
+    for _ in range(50):
+        nested = [nested]
+    written, dumps = [], json.dumps
+    monkeypatch.setattr(json, "dumps", lambda value, **options: written.append(options.get("indent")) or dumps(value, **options))
+
+    with pytest.raises(mds_entries.MetadataRefused):
+        mds_uploads.stored_json({**STATEMENT, "nested": nested}, 100_000)
+
+    assert written and set(written) == {None}
 
 
 def test_an_entry_past_its_limit_is_refused_before_anything_is_written(storage, in_request):

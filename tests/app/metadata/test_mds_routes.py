@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -266,17 +268,30 @@ def _posted(client, *files):
     return client.post("/api/mds/metadata/upload", data=data, content_type="multipart/form-data")
 
 
-def test_a_second_upload_is_told_to_try_again_while_one_is_read_and_taken_once_it_ends(
-    mds_fixture_snapshot, client, monkeypatch
+@contextlib.contextmanager
+def _taken(places, count):
+    """``count`` of the places uploads take, all free before, held by others."""
+
+    with contextlib.ExitStack() as others:
+        for _ in range(count):
+            assert places.acquire(blocking=False)
+            others.callback(places.release)
+        yield
+
+
+@pytest.mark.parametrize(
+    ("places", "count", "padding"),
+    [("_MEDIUM_UPLOADS", 6, 64 * 1024), ("_UPLOADS_READ", 1, 512 * 1024)],
+    ids=["medium", "long"],
+)
+def test_an_upload_is_told_to_try_again_while_as_many_as_may_are_read_and_taken_once_they_end(
+    mds_fixture_snapshot, client, monkeypatch, places, count, padding
 ):
     monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
-    entry = ("entry.json", json.dumps(minimal_entry("Waiting" * 10_000)).encode())
-    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
-    try:
+    entry = ("entry.json", json.dumps(minimal_entry("Waiting")).encode() + b" " * padding)
+    with _taken(getattr(mds_routes, places), count):
         refused = _posted(client, entry)
         refused_cookie = client.get_cookie("fido.mds.session")
-    finally:
-        mds_routes._UPLOADS_READ.release()
     accepted = _posted(client, entry)
 
     assert refused.status_code == 503
@@ -286,13 +301,61 @@ def test_a_second_upload_is_told_to_try_again_while_one_is_read_and_taken_once_i
     assert accepted.status_code == 200, accepted.get_json()
 
 
+@pytest.mark.parametrize(
+    ("entries", "padding", "readings"), [(2, 64 * 1024, [True]), (11, 0, [False, True])], ids=["medium", "small-body-of-many"]
+)
+def test_what_takes_the_processor_waits_for_anothers_and_the_store_is_asked_outside_it(
+    mds_fixture_snapshot, client, monkeypatch, entries, padding, readings
+):
+    alone = {}
+
+    def _watch(module, name):
+        work, locked = getattr(module, name), alone.setdefault(name, [])
+        monkeypatch.setattr(module, name, lambda *args, **options: locked.append(mds_uploads.ONE_AT_WORK.locked()) or work(*args, **options))
+
+    for module, name in (
+        (mds_routes, "_read_uploaded_file"), (mds_uploads, "_stored_length"), (mds_uploads, "prepare_upload"),
+        (session_metadata, "file_sizes"), (session_metadata, "ensure_session"),
+    ):
+        _watch(module, name)
+    content = json.dumps({"entries": [minimal_entry("One")] * entries}).encode() + b" " * padding
+
+    assert _posted(client, ("some.json", content)).status_code == 200
+
+    assert alone == {
+        "_read_uploaded_file": readings,
+        # Measured for the quota, and again as each is written out.
+        "_stored_length": [True] * 2 * entries,
+        "prepare_upload": [True] * entries,
+        "file_sizes": [False],
+        "ensure_session": [False],
+    }
+    assert not mds_uploads.ONE_AT_WORK.locked()
+
+
+def test_an_upload_that_waits_for_two_places_waits_no_longer_in_all(mds_fixture_snapshot, client, monkeypatch):
+    clock, waits = [100.0], []
+    monkeypatch.setattr(mds_routes, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    class _Busy(threading.Semaphore):
+        def acquire(self, *, timeout):
+            waits.append(timeout)
+            clock[0] += 1.5
+            return super().acquire(blocking=False)
+
+    monkeypatch.setattr(mds_routes, "_MEDIUM_UPLOADS", _Busy(1))
+    monkeypatch.setattr(mds_routes, "_UPLOADS_READ", _Busy(1))
+    content = json.dumps({"entries": [minimal_entry("One")] * 201}).encode() + b" " * 64 * 1024
+
+    assert _posted(client, ("many.json", content)).status_code == 200
+
+    assert waits == [2, 0.5]
+
+
 def test_an_upload_of_a_length_not_given_waits_for_the_place_as_a_long_one(monkeypatch, visitor):
     monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
-    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
-    try:
+    with _taken(mds_routes._UPLOADS_READ, 1):
         _response, status = _upload(monkeypatch, _Storage("small.json", b"{}"))
-    finally:
-        mds_routes._UPLOADS_READ.release()
 
     assert status == 503
 
@@ -305,8 +368,8 @@ def test_an_upload_that_fails_gives_its_place_back(monkeypatch, visitor):
         with pytest.raises(KeyError):
             _upload(monkeypatch, _Storage("failing.json", b"{}"))
 
-    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
-    mds_routes._UPLOADS_READ.release()
+    with _taken(mds_routes._UPLOADS_READ, 1):
+        pass
 
 
 def test_an_entry_larger_than_the_server_keeps_is_refused_naming_its_file(mds_fixture_snapshot, make_app):
@@ -559,9 +622,9 @@ def _upload(monkeypatch, *files):
 
 
 def _prepared(original_filename: str) -> mds_uploads.PreparedUpload:
-    """An entry ready to be stored whose item, for ``two_entry_upload``'s serialiser, is what the answer shows."""
+    """An entry ready to be stored whose item is what the answer shows."""
 
-    return mds_uploads.PreparedUpload({"originalFilename": original_filename}, b"{}", b"{}")
+    return mds_uploads.PreparedUpload("stored.json", {"originalFilename": original_filename}, b"{}", b"{}")
 
 
 @pytest.fixture
@@ -577,7 +640,6 @@ def two_entry_upload(monkeypatch, visitor):
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda _files: None)
     monkeypatch.setattr(mds_uploads, "prepare_upload", lambda _payload, **options: _prepared(options["original_filename"]))
     monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
-    monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
 
@@ -710,7 +772,6 @@ def test_an_upload_without_a_file_name_is_named_metadata_json(monkeypatch, visit
     monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", lambda _files: None)
     monkeypatch.setattr(mds_uploads, "prepare_upload", lambda _payload, **options: _prepared(options["original_filename"]))
     monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
-    monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
     response, status = _upload(monkeypatch, _Storage("   ", b"{}"))
@@ -762,7 +823,6 @@ def test_a_file_is_queued_for_the_device_log_only_once_one_of_its_entries_saved(
 
     monkeypatch.setattr(mds_uploads, "prepare_upload", _prepare)
     monkeypatch.setattr(mds_uploads, "store_upload", lambda _namespace, _upload: None)
-    monkeypatch.setattr(mds_uploads, "serialize_session_metadata_item", lambda item: item)
     monkeypatch.setattr(mds_effective, "load_custom_entries", lambda: {"meta": {"customEntryCount": 1}, "entries": []})
 
     response, status = _upload(
@@ -810,6 +870,7 @@ def busy(monkeypatch):
     """Another request reading a long list of uploads, and lists that are long from the second upload on."""
 
     monkeypatch.setattr(listed_uploads, "LONG_READ_FILES", 1)
+    monkeypatch.setattr(listed_uploads, "MEDIUM_READ_FILES", 1)
     monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
 
     def _busy():
@@ -853,6 +914,61 @@ def test_an_upload_saved_or_deleted_while_a_long_list_is_read_is_answered_withou
     assert len(client.get("/api/mds/metadata/custom").get_json()["items"]) == 2
 
 
+def _nested_deep(count: int) -> dict:
+    """An entry holding ``count`` nulls 50 lists deep."""
+
+    nested = [None] * count
+    for _ in range(49):
+        nested = [nested]
+    return {**minimal_entry("One"), "nested": nested}
+
+
+def _sharing_a_header(header: str) -> dict:
+    return {"legalHeader": header, "entries": [minimal_entry("One")] * 20}
+
+
+@pytest.mark.parametrize(
+    ("medium", "heavy"),
+    [
+        # One emoji makes each entry's header four times as large in memory.
+        (_sharing_a_header("a" * 70_000), _sharing_a_header("\U0001F600" + "a" * 70_000)),
+        # A short value in many lists, and a letter JSON escapes, each six times as long once written out or more.
+        ({"entries": [_nested_deep(7_000)] * 2}, {"entries": [_nested_deep(7_000)] * 3}),
+        (_sharing_a_header("\u00e9" * 16_000), _sharing_a_header("\u00e9" * 18_000)),
+        ({"entries": [_with_objects("One", 400)] * 5}, {"entries": [_with_objects("One", 400)] * 5 + [minimal_entry("One more")]}),
+        ({"entries": [minimal_entry("One")] * 200}, {"entries": [minimal_entry("One")] * 201}),
+    ],
+    ids=["memory", "indentation", "escapes", "objects", "entries"],
+)
+def test_an_upload_that_holds_much_once_read_goes_on_alone_and_keeps_no_other_place_as_it_waits(
+    mds_fixture_snapshot, client, monkeypatch, medium, heavy
+):
+    monkeypatch.setattr(mds_routes, "_UPLOAD_WAIT_SECONDS", 0)
+    medium, heavy = (json.dumps(content, ensure_ascii=False).encode() for content in (medium, heavy))
+    assert max(len(medium), len(heavy)) < 512 * 1024
+
+    with _taken(mds_routes._UPLOADS_READ, 1):
+        beside = _posted(client, ("medium.json", medium))
+        refused = _posted(client, ("heavy.json", heavy))
+
+    read, read_files = [], mds_routes._read_files
+    monkeypatch.setattr(mds_routes, "_read_files", lambda files: read.append(read_files(files)) or read[-1])
+
+    class _Alone(threading.Semaphore):
+        def acquire(self, *args, **kwargs):
+            assert read == [[]], "what was read is held while the upload waits"
+            with _taken(mds_routes._MEDIUM_UPLOADS, 6):
+                return super().acquire(*args, **kwargs)
+
+    monkeypatch.setattr(mds_routes, "_UPLOADS_READ", _Alone(1))
+    accepted = _posted(client, ("heavy.json", heavy), ("none.json", b"[]"))
+
+    assert (beside.status_code, refused.status_code, refused.headers["Retry-After"]) == (200, 503, "5")
+    assert accepted.status_code == 200
+    assert len(accepted.get_json()["items"]) == len(json.loads(heavy)["entries"])
+    assert accepted.get_json()["errors"] == ["none.json must contain a JSON object."]
+
+
 @pytest.mark.parametrize(
     ("few", "many"),
     [
@@ -866,12 +982,9 @@ def test_a_small_upload_goes_on_beside_a_long_one_unless_it_holds_much(mds_fixtu
     few, many = {"entries": few}, {"entries": many}
     assert max(len(json.dumps(content)) for content in (few, many)) < 60 * 1024
 
-    assert mds_routes._UPLOADS_READ.acquire(blocking=False)
-    try:
+    with _taken(mds_routes._UPLOADS_READ, 1), _taken(mds_routes._MEDIUM_UPLOADS, 6):
         beside = _posted(client, ("few.json", json.dumps(few).encode()))
         refused = _posted(client, ("many.json", json.dumps(many).encode()))
-    finally:
-        mds_routes._UPLOADS_READ.release()
 
     assert (beside.status_code, len(beside.get_json()["items"])) == (200, len(few["entries"]))
     assert (refused.status_code, refused.headers["Retry-After"]) == (503, "5")

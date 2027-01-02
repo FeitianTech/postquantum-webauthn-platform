@@ -5,6 +5,7 @@ parses only what was written since, and reads no upload whose info keeps it."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -760,6 +761,7 @@ def _write_many(count: int) -> str:
 
 def test_a_long_listing_waits_for_another_and_is_told_to_try_again_a_short_one_or_one_kept_goes_on(visitor, monkeypatch, reads):
     monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
+    monkeypatch.setattr(listed_uploads, "MEDIUM_READ_FILES", listed_uploads.LONG_READ_FILES)
     namespace = _write_many(listed_uploads.LONG_READ_FILES)
 
     def another_long_listing():
@@ -780,9 +782,29 @@ def test_a_long_listing_waits_for_another_and_is_told_to_try_again_a_short_one_o
         assert listed_uploads.list_uploads() == listed
 
 
+def test_sixteen_medium_listings_leave_half_the_threads_and_the_place_of_a_long_one(monkeypatch):
+    monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
+    refused = 0
+
+    with contextlib.ExitStack() as under_way:
+        for _ in range(16):
+            try:
+                under_way.enter_context(listed_uploads.place_to_read(listed_uploads.MEDIUM_READ_FILES))
+            except listed_uploads.UploadsBusy:
+                refused += 1
+        under_way.enter_context(listed_uploads.place_to_read(listed_uploads.MEDIUM_READ_FILES + 1))
+        with pytest.raises(listed_uploads.UploadsBusy):
+            under_way.enter_context(listed_uploads.place_to_read(listed_uploads.MEDIUM_READ_FILES + 1))
+
+    assert refused >= 8
+    with listed_uploads.place_to_read(listed_uploads.MEDIUM_READ_FILES):
+        pass
+
+
 def test_a_lookup_that_must_read_many_uploads_waits_for_the_place_too(visitor, monkeypatch):
     monkeypatch.setattr(listed_uploads, "_WAIT_SECONDS", 0)
     monkeypatch.setattr(listed_uploads, "LONG_READ_FILES", 2)
+    monkeypatch.setattr(listed_uploads, "MEDIUM_READ_FILES", 2)
     monkeypatch.setattr(verifier, "_certificate_key_identifier", lambda _der: b"held by none")
     identifiers = [f"{number:040x}" for number in range(listed_uploads.KEY_IDENTIFIERS_BOUND + 1)]
     for number in range(3):
@@ -806,7 +828,7 @@ def test_a_listing_that_waited_reads_only_what_the_one_before_it_did_not(visitor
                 kept.put((namespace, upload.filename), upload.version, _kept(upload.filename))
             return super().acquire(*args, **kwargs)
 
-    monkeypatch.setattr(listed_uploads, "_LONG_READ", _Filled(1))
+    monkeypatch.setattr(listed_uploads, "_MEDIUM_READS", _Filled(1))
 
     assert len(listed_uploads.list_uploads()) == listed_uploads.LONG_READ_FILES + 1
     assert reads == [f"{0:032d}.json"]

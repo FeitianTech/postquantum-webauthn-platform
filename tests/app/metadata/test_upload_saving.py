@@ -4,6 +4,7 @@ registration's lookup go by the upload's order, whichever entry is written first
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import threading
@@ -11,6 +12,7 @@ import threading
 import pytest
 
 from server.app.mds import listed_uploads
+from server.app.routes import mds as mds_routes
 from server.app.storage import common as storage_common
 from server.app.storage import github_mirror, session_metadata
 from tests.app.metadata.upload_entries import minimal_entry
@@ -81,6 +83,40 @@ def test_an_uploads_entries_are_written_several_at_a_time(client, before_each_wr
 
     assert response.status_code == 200, response.get_json()
     assert _names(response) == ([f"all.json (entry {number})" for number in range(1, 17)] if one_file else [name for name, _ in files])
+
+
+def test_four_uploads_under_way_and_four_lists_leave_room_for_another_of_each(app, client, monkeypatch):
+    for waits in ((mds_routes, "_UPLOAD_WAIT_SECONDS"), (listed_uploads, "_WAIT_SECONDS")):
+        monkeypatch.setattr(*waits, 0)
+    saved, answer, answers = threading.Semaphore(0), threading.Event(), []
+
+    def _hold(files):
+        # The four have saved their entries, and wait for the fifth before they answer.
+        if files[0][0] == "other.json":
+            saved.release()
+            assert answer.wait(60)
+
+    monkeypatch.setattr(github_mirror, "queue_uploaded_metadata_files", _hold)
+    entries = {"entries": _entries(listed_uploads.LONG_READ_FILES + 1)}
+    others = [threading.Thread(target=lambda: answers.append(_post(app.test_client(), ("other.json", entries)))) for _ in range(4)]
+    try:
+        for other in others:
+            other.start()
+        assert all(saved.acquire(timeout=60) for _ in others)
+        response = _post(client, ("mine.json", entries))
+        monkeypatch.setattr(listed_uploads, "KEPT", listed_uploads.KeptUploads())
+        with contextlib.ExitStack() as lists:
+            for files in [listed_uploads.MEDIUM_READ_FILES] * 4 + [2_000]:
+                lists.enter_context(listed_uploads.place_to_read(files))
+            mine = client.get("/api/mds/metadata/custom")
+    finally:
+        answer.set()
+        for other in others:
+            other.join()
+
+    assert (response.status_code, len(response.get_json()["items"])) == (200, 51)
+    assert (mine.status_code, len(mine.get_json()["items"])) == (200, 51)
+    assert [other.status_code for other in answers] == [200] * 4
 
 
 def test_an_upload_asks_the_store_for_two_writes_and_one_read_an_entry(client, before_each_write, monkeypatch):

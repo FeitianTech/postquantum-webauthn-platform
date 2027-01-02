@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple
@@ -52,8 +53,18 @@ _ICON_CACHE_CONTROL = "private, max-age=31536000, immutable"
 # One upload is read at a time in a process: it holds its body, its text and its JSON several
 # times over, and the worst the limits let in (16 MiB of strings each with a 4-byte character,
 # kept at 4 bytes a character) peaks at 177 MiB as tracemalloc counts it, in an instance of 1 GiB.
-# Another waits a moment for the place, then is told to try again, its body unread.
+# Another waits a moment for the place, none of its JSON held, then is told to try again.
 _UPLOADS_READ = threading.BoundedSemaphore(1)
+# Six uploads within all four of these go on at a time, beside a long one: four clients that send them
+# without pause leave room for others, and sixteen leave threads for the pages. The length of a body
+# does not bound what it takes: with one emoji Python keeps a whole text at 4 bytes a character, and each
+# entry prepared holds copies of a ``legalHeader`` they all share. So an upload is weighed once it is
+# read, and one past any of these takes the one place, as a long one.
+_MEDIUM_UPLOADS = threading.BoundedSemaphore(6)
+_MEDIUM_UPLOAD_BYTES = 512 * 1024
+_MEDIUM_ENTRIES = 200
+_MEDIUM_OBJECTS = 2_000
+_MEDIUM_MEMORY_BYTES = 2 * 1024 * 1024
 _UPLOAD_WAIT_SECONDS = 2
 _UPLOAD_RETRY_AFTER_SECONDS = 5
 # An upload within all three takes little memory and some 0.1 s of processor, and needs no place, so
@@ -326,13 +337,14 @@ def _prepared_entries(read_files: list[_ReadFile], errors_by_file: list[list[str
             display_name = uploaded.name if len(entries) == 1 else f"{uploaded.name} (entry {index})"
             uploaded_at += timedelta(microseconds=1)
             try:
-                upload = mds_uploads.prepare_upload(
-                    entry_payload,
-                    uploaded_at=uploaded_at,
-                    original_filename=display_name,
-                    max_bytes=max_bytes,
-                    listed=mds_listed_uploads.stored_form,
-                )
+                with mds_uploads.ONE_AT_WORK:
+                    upload = mds_uploads.prepare_upload(
+                        entry_payload,
+                        uploaded_at=uploaded_at,
+                        original_filename=display_name,
+                        max_bytes=max_bytes,
+                        listed=mds_listed_uploads.stored_form,
+                    )
             except mds_entries.MetadataRefused as exc:
                 errors_by_file[file].append(f"{display_name}: {exc}")
             except ValueError as exc:
@@ -353,17 +365,37 @@ def _store_entry(namespace: str, entry: _Entry) -> tuple[_Entry, RuntimeError | 
 
 
 class _NoUploadPlace(Exception):
-    """A long upload that found no place while another was read."""
+    """An upload that found no place while others were read."""
 
 
 @contextlib.contextmanager
-def _upload_place() -> Iterator[None]:
-    if not _UPLOADS_READ.acquire(timeout=_UPLOAD_WAIT_SECONDS):
+def _upload_place(places: threading.Semaphore, seconds: float) -> Iterator[float]:
+    """One of ``places``, waited for ``seconds`` at most: how many of them are left."""
+
+    began = time.monotonic()
+    if not places.acquire(timeout=seconds):
         raise _NoUploadPlace()
     try:
-        yield
+        yield max(0, seconds - (time.monotonic() - began))
     finally:
-        _UPLOADS_READ.release()
+        places.release()
+
+
+def _place_needed(read_files: list[_ReadFile], small: bool) -> threading.Semaphore | None:
+    """The places an upload's files, as read, need one of; None for a small body that holds little."""
+
+    entries = [entry for uploaded, _refusal in read_files if uploaded is not None for entry in uploaded.entries]
+    objects = mds_entries.object_count(entries)
+    if small and len(entries) <= _FEW_ENTRIES and objects <= _FEW_OBJECTS:
+        return None
+    medium = (
+        len(entries) <= _MEDIUM_ENTRIES
+        and objects <= _MEDIUM_OBJECTS
+        and mds_entries.memory_held(entries) <= _MEDIUM_MEMORY_BYTES
+        # Written out to be stored, they are held again until the store has them.
+        and sum(map(mds_entries.indented_length, entries)) <= _MEDIUM_MEMORY_BYTES
+    )
+    return _MEDIUM_UPLOADS if medium else _UPLOADS_READ
 
 
 @bp.route("/api/mds/metadata/upload", methods=["POST"])
@@ -382,9 +414,12 @@ def api_upload_custom_metadata():
 def _read_and_save_upload(held: contextlib.ExitStack):
     # The place is taken before the body is read, where an upload's memory starts, and given
     # back once its answer is built. A small body needs none until it proves to hold much.
-    small = 0 < (request.content_length or 0) <= _SMALL_UPLOAD_BYTES
-    if not small:
-        held.enter_context(_upload_place())
+    length = request.content_length or 0
+    small = 0 < length <= _SMALL_UPLOAD_BYTES
+    place = None if small else _MEDIUM_UPLOADS if 0 < length <= _MEDIUM_UPLOAD_BYTES else _UPLOADS_READ
+    wait_seconds: float = _UPLOAD_WAIT_SECONDS
+    if place is not None:
+        wait_seconds = held.enter_context(_upload_place(place, wait_seconds))
     # Its own limit, before the body is read: the whole MDS metadata (config/request_limits.py).
     request.max_content_length = current_app.config[METADATA_UPLOAD_LIMIT_KEY]
     namespace = visitor_session.ensure_id()
@@ -394,10 +429,19 @@ def _read_and_save_upload(held: contextlib.ExitStack):
         return jsonify({"items": [], "errors": ["No JSON files were provided."]}), 400
 
     # Every file is read before any is saved; each file's sentences stay in its place.
-    read_files = _read_files(file_entries)
+    with mds_uploads.ONE_AT_WORK if place is _MEDIUM_UPLOADS else contextlib.nullcontext():
+        read_files = _read_files(file_entries)
+        needed = place if place is _UPLOADS_READ else _place_needed(read_files, small)
+    if needed is not place:
+        # It waits for the other place with neither its first nor what was read, and reads again.
+        read_files.clear()
+        held.close()
+        held.enter_context(_upload_place(needed, wait_seconds))
+        for storage in file_entries:
+            storage.seek(0)
+        with mds_uploads.ONE_AT_WORK:
+            read_files = _read_files(file_entries)
     upload_entries = [entry for uploaded, _refusal in read_files if uploaded is not None for entry in uploaded.entries]
-    if small and (len(upload_entries) > _FEW_ENTRIES or mds_entries.object_count(upload_entries) > _FEW_OBJECTS):
-        held.enter_context(_upload_place())
     # Past the namespace's quota nothing is saved or queued (StorageQuotaExceeded: routes/errors.py).
     mds_uploads.refuse_past_quota(
         namespace,
@@ -426,7 +470,7 @@ def _save_upload(namespace: str, read_files: list[_ReadFile]):
             if failure is not None:
                 logger.info("Could not store the uploaded entry %s", entry.display_name, exc_info=failure)
                 return jsonify({"error": _STORE_FAILED}), 500
-            saved_items.append(mds_uploads.serialize_session_metadata_item(entry.upload.item))
+            saved_items.append(entry.upload.item)
             saved_files.add(entry.file)
 
     # A file one of whose entries was saved is queued, whole, for the device log (never in this

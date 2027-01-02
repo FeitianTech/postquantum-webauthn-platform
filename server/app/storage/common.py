@@ -49,8 +49,10 @@ _PATH_SEPARATORS = ("/", "\\")
 # every other request's waiting.
 CALLS_AT_A_TIME = 8
 _CALLS = ThreadPoolExecutor(CALLS_AT_A_TIME, thread_name_prefix="store-calls")
-# How many one request has handed over at once: the others' wait behind no more of them than this.
+# How many the requests have handed over at once, shared between them, two each at least: another's call
+# waits behind no more than these, whether one upload of many entries goes on or six.
 _CALLS_HANDED_OVER = 2 * CALLS_AT_A_TIME
+_ASKING: set[int] = set()  # the id of each request's ``under_way``
 
 
 class InvalidStorageIdentifier(ValueError):
@@ -307,16 +309,18 @@ def calls_in_order(call: Callable[[Any], Any], items: Iterable[Any]) -> Iterator
     def _results() -> Iterator[Any]:
         for item in items:
             under_way.append(_CALLS.submit(call, item))
-            if len(under_way) == _CALLS_HANDED_OVER:
+            while len(under_way) >= max(2, _CALLS_HANDED_OVER // len(_ASKING)):
                 yield under_way.popleft().result()
         while under_way:
             yield under_way.popleft().result()
 
     results = _results()
+    _ASKING.add(id(under_way))
     try:
         yield results
     finally:
         results.close()
+        _ASKING.discard(id(under_way))
         # What has not begun is given up, and the rest waited for.
         wait([future for future in under_way if not future.cancel()])
 

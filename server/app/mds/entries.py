@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -271,6 +272,31 @@ def object_count(value: Any) -> int:
     if isinstance(value, dict):
         return 1 + sum(map(object_count, value.values()))
     return sum(map(object_count, value)) if isinstance(value, list) else 0
+
+
+def memory_held(value: Any) -> int:
+    """How many bytes ``value``, read from JSON, takes in memory; what it holds twice counts twice."""
+
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        return size + sum(map(sys.getsizeof, value)) + sum(map(memory_held, value.values()))
+    return size + sum(map(memory_held, value)) if isinstance(value, list) else size
+
+
+def indented_length(value: Any) -> int:
+    """How many bytes ``json.dumps(value, indent=2)`` writes of ``value``, read from JSON, without
+    writing them: that writer is slow, and a short value in many lists grows many times over."""
+
+    return len(json.dumps(value, separators=(",", ":"))) + _indentation(value, 1)
+
+
+def _indentation(value: Any, depth: int) -> int:
+    # A line break and its spaces before each member and before the closing bracket, a space after each key.
+    if not isinstance(value, (dict, list)) or not value:
+        return 0
+    members = value.values() if isinstance(value, dict) else value
+    spaces = len(value) * (1 + 2 * depth + isinstance(value, dict)) + 1 + 2 * (depth - 1)
+    return spaces + sum(_indentation(member, depth + 1) for member in members if isinstance(member, (dict, list)))
 
 
 def expand_metadata_entry_payloads(raw: Mapping[str, Any]) -> list[Mapping[str, Any]]:

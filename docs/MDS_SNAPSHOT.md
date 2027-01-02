@@ -86,9 +86,10 @@ An upload stores its entries several at a time, so what orders a visitor's uploa
 which of two of one AAGUID is the newest, is the time in the info file, set in the upload's
 order (the store's own time for an upload whose info gives none).
 
-A list reads what is not kept several files at a time, and one request at a time in a
-process reads more than 50: another waits 2 s, then answers `503` with `Retry-After`. An
-upload or a delete then answers without `custom`, and the page asks for the rows itself.
+A list reads what is not kept several files at a time. In a process one request at a time
+reads more than 200, and six beside it more than 50: another waits 2 s, then answers `503`
+with `Retry-After`. An upload or a delete then answers without `custom`, and the page asks
+for the rows itself.
 
 No route serves a snapshot file, at `/assets/mds/` or at the site's root: the seven
 names, and the full file's old `.gz` name, are refused there (the site's root is the UI's

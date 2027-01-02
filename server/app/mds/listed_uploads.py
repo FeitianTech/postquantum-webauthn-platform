@@ -342,16 +342,20 @@ class KeptUploads:
 
 KEPT = KeptUploads()
 
-# One request at a time in a process reads more files than this for a list: 2,000 take seconds, and
-# sixteen such requests would hold every thread. Another waits a moment, then is told to try again.
+# One request at a time in a process reads more than ``MEDIUM_READ_FILES`` files for a list: 2,000
+# take seconds and tens of MiB, and sixteen such requests would hold every thread. Beside it six read
+# more than ``LONG_READ_FILES``: four clients that ask for lists without pause leave room for others.
+# Another waits a moment, then is told to try again.
 LONG_READ_FILES = 50
+MEDIUM_READ_FILES = 200
+_MEDIUM_READS = threading.BoundedSemaphore(6)
 _LONG_READ = threading.BoundedSemaphore(1)
 _WAIT_SECONDS = 2
 RETRY_AFTER_SECONDS = 5
 
 
 class UploadsBusy(Exception):
-    """A long list of uploads that found no place while another was read (503: ``routes/errors.py``)."""
+    """A long list of uploads that found no place while others were read (503: ``routes/errors.py``)."""
 
 
 @contextlib.contextmanager
@@ -361,12 +365,13 @@ def place_to_read(files: int) -> Iterator[None]:
     if files <= LONG_READ_FILES:
         yield
         return
-    if not _LONG_READ.acquire(timeout=_WAIT_SECONDS):
+    places = _MEDIUM_READS if files <= MEDIUM_READ_FILES else _LONG_READ
+    if not places.acquire(timeout=_WAIT_SECONDS):
         raise UploadsBusy()
     try:
         yield
     finally:
-        _LONG_READ.release()
+        places.release()
 
 
 def list_uploads(session_id: str | None = None) -> list[ListedUpload]:

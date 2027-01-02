@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -41,6 +42,11 @@ _ENTRY_PAST = "It is larger, once stored, than the {limit} this server keeps for
 _OBJECTS_PAST = "It holds {objects:,} JSON objects, more than the {limit:,} this server reads in one metadata entry."
 
 logger = logging.getLogger(__name__)
+
+# What takes the processor is done one upload at a time: a medium one's reading (``routes/mds.py``),
+# and each entry's measuring and preparing. A page then waits behind one of them, not behind six.
+# Nothing is waited for under it.
+ONE_AT_WORK = threading.Lock()
 
 # An upload is <uuid>.json, with its info (original name, time, listing) beside it in <uuid>.json.meta.json.
 _SESSION_METADATA_SUFFIX = ".json"
@@ -126,19 +132,23 @@ def stored_json(raw_payload: Mapping[str, Any], max_bytes: int | None = None) ->
     """The bytes an uploaded entry is stored as; ``ValueError`` for one JSON cannot hold, one
     holding too many objects (``MAX_METADATA_ENTRY_OBJECTS``), or one stored in more than ``max_bytes``."""
 
+    _stored_length(raw_payload, max_bytes)
+    # Read back from JSON first, whose every key is a text.
+    return (json.dumps(json.loads(json.dumps(raw_payload)), indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _stored_length(raw_payload: Mapping[str, Any], max_bytes: int | None) -> int:
+    """How many bytes ``stored_json`` gives for an entry, or why it refuses it, nothing written out."""
+
     try:
-        compact = json.dumps(raw_payload)
+        length = entries.indented_length(raw_payload) + 1
     except (TypeError, ValueError) as exc:
         raise entries.MetadataRefused("Metadata JSON contains unsupported types.") from exc
     objects = entries.object_count(raw_payload)
     if objects > request_limits.MAX_METADATA_ENTRY_OBJECTS:
         raise entries.MetadataRefused(_OBJECTS_PAST.format(objects=objects, limit=request_limits.MAX_METADATA_ENTRY_OBJECTS))
-    # Indented, an entry is never shorter than compact: one already past the limit is neither read
-    # back nor indented.
-    if max_bytes is None or len(compact) <= max_bytes:
-        stored = (json.dumps(json.loads(compact), indent=2, sort_keys=True) + "\n").encode("utf-8")
-        if max_bytes is None or len(stored) <= max_bytes:
-            return stored
+    if max_bytes is None or length <= max_bytes:
+        return length
     raise entries.MetadataRefused(_ENTRY_PAST.format(limit=storage_common.describe_size(max_bytes)))
 
 
@@ -162,7 +172,8 @@ def refuse_past_quota(
     sizes = []
     for raw_payload in raw_payloads:
         try:
-            sizes.append(len(stored_json(raw_payload, max_entry_bytes)))
+            with ONE_AT_WORK:
+                sizes.append(_stored_length(raw_payload, max_entry_bytes))
         except ValueError:
             continue
     if not sizes:
@@ -182,9 +193,11 @@ def _bytes_past(size: int, quota: storage_common.Quota) -> storage_common.Storag
 
 @dataclass(frozen=True)
 class PreparedUpload:
-    """An entry ready to be stored: its item, and what its file and its info file hold."""
+    """An entry ready to be stored: its name, its item in Manage Metadata, and what its file and its
+    info file hold. Not the entry as read, which takes several times as much while it waits for the store."""
 
-    item: SessionMetadataItem
+    filename: str
+    item: dict[str, Any]
     entry_json: bytes
     info_json: bytes
 
@@ -217,14 +230,14 @@ def prepare_upload(
         info_payload = {"listed": {**listed(item), "stored_bytes": len(json_payload)}, **info_payload}
     # Compact, since it holds a row: its members in the order of their names, the row's in its own.
     info_json = json.dumps(info_payload, separators=(",", ":")) + "\n"
-    return PreparedUpload(item, json_payload, info_json.encode("utf-8"))
+    return PreparedUpload(stored_filename, serialize_session_metadata_item(item), json_payload, info_json.encode("utf-8"))
 
 
 def store_upload(namespace: str, upload: PreparedUpload) -> None:
     """Write the entry, then its info, without which it is listed all the same. Needs no request:
     an upload stores several at a time."""
 
-    stored_filename = upload.item.filename
+    stored_filename = upload.filename
     try:
         session_metadata.write_file(
             namespace,

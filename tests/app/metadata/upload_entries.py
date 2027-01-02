@@ -16,7 +16,9 @@ def save_upload(raw: Mapping[str, Any], **options: Any) -> mds_uploads.SessionMe
     namespace = visitor_session.ensure_id()
     upload = mds_uploads.prepare_upload(raw, uploaded_at=datetime.now(timezone.utc), **options)
     mds_uploads.store_upload(namespace, upload)
-    return upload.item
+    item = mds_uploads.load_session_metadata_item(upload.filename, namespace)
+    assert item is not None
+    return item
 
 
 def saved_uploads(session_id: str | None = None) -> list[mds_uploads.SessionMetadataItem]:
